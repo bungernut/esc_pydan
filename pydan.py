@@ -61,30 +61,19 @@ class esc_run:
         if self.verbose: 
             print("open_runfiles: RUN_PATH=",self.run_path)
         self.files = {}
-        # ZIP file Extraction
-        # Assuming that we only have zip files that are same run/whatever...
-        # WIPP does not ZIP files does it.... Maybe we should zip them....
-        # I would like zips to be default.
-        if self.run_path.split('.')[-1] in ['zip','ZIP']:
-            self.run_file_type = 'zip'
-            import zipfile
-            zf = zipfile.ZipFile(self.run_path)
-            for f in zf.filelist:
-                if f.filename.split('.')[-1].isdigit() or f.filename.split('.')[-1] in ['chn','CHN']:
-                    self.files[f.filename] = readchn(zf.open(f,'r').read())
-                if f.filename.split('.')[-1].lower() == 'log':
-                    self.run_log = zf.open(f,'r').readlines()
         # Directory file Extraction
-        else:
-            if self.verbose: 
-                print("Opening files in dir: %s"%(self.run_path))
-            for f in os.listdir(self.run_path):
-                if self.verbose:
-                    print(f)
-                if f.split('.')[-1] in ['chn','CHN'] or f.split('.')[-1].isdigit():
-                    self.files[f] = readchn(open(self.run_path +'/'+ f, 'r').read())
-                elif f.split('.')[-1].lower() == 'log':
-                    self.run_log = open(self.run_path +'/'+ f).readlines()
+        if self.verbose: 
+            print("Opening files in dir: %s"%(self.run_path))
+        for f in os.listdir(self.run_path):
+            if self.verbose:
+                print(f)
+            if f.split('.')[-1] in ['chn','CHN','mca','MCA'] or f.split('.')[-1].isdigit():
+                # mca is from the AmpTek MCAs
+                # CHN or .000 format is from various ORTEC MCAs
+                self.files[f] = readchn(open(self.run_path +'/'+ f, 'r').read())
+            elif f.split('.')[-1].lower() == 'log':
+                # The oldest ORTEC MCA produced a log file but we dont use it...
+                self.run_log = open(self.run_path +'/'+ f).readlines()
         # This is just a quick check that all the files have the same initial character 
         # set, i.e. YYMMDDE# is all the same
         for f in self.files.keys():
@@ -1413,19 +1402,46 @@ class readchn:
         self.verbose = False
         if 'verbose' in kwargs.keys():
             self.verbose = kwargs['verbose']
+            print("Verbose=True")
         self.from_file = None
         if 'file' in kwargs.keys():
+            if self.verbose == True: print("file=", kwargs['file'])
             self.from_file = kwargs['file']
+        if kwargs['file'].split('.')[-1].lower() == 'mca':
+            # AmpTek MCA file 
+            filestream = open(kwargs['file'],'r')
+            self.parse_amptek(filestream)
+        else:
             filestream = open(kwargs['file'],'rb').read()
-        self.header,self.data = self.parse_filestream(filestream)
-        (self.ftype,self.mca_num,self.segment,self.secs,self.realtime,self.livetime
-        ,self.acqtime,self.channoffset,self.nchan)=self.header
-        self.convert_numpy()
+            self.parse_ortec(filestream)
+        #(self.ftype, self.mca_num, self.segment, self.secs, self.realtime, self.livetime,
+        #self.acqtime, self.channoffset, self.nchan)=self.header
         if self.verbose: self.Print()
     
-    def parse_filestream(self,filestream):
+    def parse_amptek(self, filestream):
+        from numpy import array
+        self.ftype = "AmpTek"
+        flines = filestream.readlines()
+        self.livetime = float(flines[7].split(' - ')[1])
+        self.realtime = float(flines[8].split(' - ')[1])
+        fdate_str = flines[9].split(' - ')[1][:-1]
+        self.datetime = datetime.datetime.strptime(fdate_str, '%m/%d/%Y %H:%M:%S')
+        fmca = []
+        start = flines.index('<<DATA>>\n')+1
+        end = flines.index('<<END>>\n')
+        for i in range(start,end):
+            fmca.append(int(flines[i]))    
+        fmca = array(fmca)
+        for l in flines:
+            if l.startswith("MCAC="): 
+                fMCAC = int(l.split(";")[0].split("=")[1])
+                if fmca.size != fMCAC: raise UnexpectedShit("The num of channels does not agree in this file with the setting")
+            if l.startswith("Real Time: "): fexp_time = l.split(":")
+
+    def parse_ortec(self,filestream):
         import struct
         from numpy import array
+        self.ftype = "Ortec"
         #the header contains the following: (ftype,mca_num,segment,secs,realtime,livetime,acqtime,channoffset,nchan)
         hdrfmt='h h h 2s i i 12s h h'
         hdrsize=struct.calcsize(hdrfmt)
@@ -1434,21 +1450,18 @@ class readchn:
         if hdr[8]<=0: raise ValueError('Empty Header?')
         datafmt="%ii"%(hdr[8]) # hdr[8] is the number of channels and hdr[7] is the channel offset
         datasize=struct.calcsize(datafmt)
-        data=array(struct.unpack(datafmt,filestream[hdrsize:hdrsize+datasize]),dtype='i')
-        return hdr,data
-
-    def convert_numpy(self):
-        self.nchan = int(self.nchan)
-        self.livetime = int(self.livetime)/50. #seconds since start of run
-        self.realtime = int(self.realtime)/50. #seconds since start of run
-        #print(str(self.acqtime[:7])+str(self.acqtime[8:])+str(self.secs),"%d%b%y%H%M%S")
-        self.runstarttime = datetime.datetime.strptime((self.acqtime[:7]+self.acqtime[8:]+self.secs).decode('utf-8'),"%d%b%y%H%M%S")
+        self.data=array(struct.unpack(datafmt,filestream[hdrsize:hdrsize+datasize]),dtype='i') 
+        self.nchan = int(hdr[8])
+        self.runstartdatetime = datetime.datetime.strptime((hdr[6][:7]+hdr[6][8:]+hdr[3]).decode('utf-8'),"%d%b%y%H%M%S")
+        self.livetime = int(hdr[5])/50. #seconds since start of run
+        self.realtime = int(hdr[4])/50. #seconds since start of run
+        self.datetime = self.runstartdatetime + datetime.timedelta(seconds=self.realtime)
         
     def Print(self):
         print("READCHN ------------------------------------------------------")
         print(" From File?: %s"%(str(self.from_file)))
-        print(" Date = %s"%(self.datetime_istart.strftime("%Y/%m/%d  %H:%M:%S")))
-        print(" Secs=%d, RealTime=%d, LiveTime=%d"%(self.secs,self.realtime,self.livetime))
+        print(" Date = %s"%(self.datetime.strftime("%Y/%m/%d  %H:%M:%S")))
+        print(" RealTime=%d, LiveTime=%d"%(self.realtime,self.livetime))
         print("--------------------------------------------------------------")
 
 
