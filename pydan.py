@@ -70,7 +70,7 @@ class esc_run:
             if f.split('.')[-1] in ['chn','CHN','mca','MCA'] or f.split('.')[-1].isdigit():
                 # mca is from the AmpTek MCAs
                 # CHN or .000 format is from various ORTEC MCAs
-                self.files[f] = readchn(open(self.run_path +'/'+ f, 'r').read())
+                self.files[f] = readchn(file=self.run_path +'/'+ f)
             elif f.split('.')[-1].lower() == 'log':
                 # The oldest ORTEC MCA produced a log file but we dont use it...
                 self.run_log = open(self.run_path +'/'+ f).readlines()
@@ -81,7 +81,7 @@ class esc_run:
                 print(self.files.keys()[0][:8],' != ',f[0:8])
                 raise UnexpectedShit("open_runfiles: Check your runfiles, found different runs mixed in")
         # Get MCA channel data so we know how big the count array needs to be
-        self.nchan = self.files[list(self.files)[0]].nchan
+        self.nchan = self.files[list(self.files.keys())[0]].nchan
         # Number of intervals
         self.inum = len(self.files)
         # Make data arrays
@@ -95,48 +95,52 @@ class esc_run:
         self.elapsed_time_sec = numpy.zeros(self.inum) #I guess this will be the time since start to the bin center
         self.istarttime = []
         self.iendtime = []
-        self.datetime = []
-        self.header = []
-        self.acqtimes = []
+        self.imidtime = []
         # Get the data for the run files, this sort puts them in order of acquisition (hopefully)!!!
         for i,k in enumerate(sorted(self.files.keys())):
-            if i==0:
-                self.runstarttime = self.files[k].runstarttime
-            if i>0 and self.runstarttime != self.files[k].runstarttime:
-                print("Problem. Runs dont start at the same time!?!, spec=",i+1)
-            self.data[i] = self.files[k].data
             self.livetime[i] = self.files[k].livetime
             self.realtime[i] = self.files[k].realtime
-            self.acqtimes.append(self.files[k].header[6]) # String
-            self.header.append({'ftype':self.files[k].header[0],'mca':self.files[k].header[1],'segment':self.files[k].header[2],
-                                'secs':self.files[k].header[3],'realtime':self.files[k].header[4],'livetime':self.files[k].header[5],
-                                'acqtime':self.files[k].header[6],'channoffset':self.files[k].header[7],'nchan':self.files[k].header[8]})
-        # Make array with only the interval accumulated counts now
-        for i in range(len(self.files)):
-            if i==0:
-                self.idata[i] = self.data[i]
-                self.ilivetime[i] = self.livetime[i]
-                self.irealtime[i] = self.realtime[i]
+            if i == 0:
+                self.data[0,:] = self.files[k].data
+                self.idata[0,:] = self.files[k].data
+                self.ilivetime[0] = self.files[k].livetime
+                self.irealtime[0] = self.files[k].realtime
                 #TODO: Check realtime>=livetime
-                self.istarttime.append(self.runstarttime)
-                self.datetime.append(self.runstarttime + datetime.timedelta(seconds=self.irealtime[i]/2.))
-                self.iendtime.append(self.istarttime[0] + datetime.timedelta(seconds=self.irealtime[i]))
+                self.istarttime.append(self.files[k].datetime)
+                self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]/2.))
+                self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]))
             else:
-                self.idata[i] = self.data[i] - self.data[i-1]
-                self.ilivetime[i] = self.livetime[i] - self.livetime[i-1]
-                self.irealtime[i] = self.realtime[i] - self.realtime[i-1]
-                #TODO: Check realtime>=livetime
-                self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
-                self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
-                self.datetime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
-            if min(self.idata[i])<0:
-                print("WARNING: Somehow got negative interval counts, this should not happen!!!")
-                print(" Spectrum %d"%i)
-                for j,d in enumerate(self.idata[i]):
-                    if d < 0:
-                        print(" Channel %d"%j)
-                        self.idata[i][j] = 0
-            self.elapsed_time_sec[i] = (self.datetime[i] - self.runstarttime).total_seconds()
+                if self.files[k].ftype=="AmpTek":
+                    # AMPTEK data is not cumulitive so have to handle it differently from ORTEC
+                    self.idata[i,:] = self.files[k].data
+                    self.data[i,:] = self.files[k].data + numpy.sum(self.idata,0)
+                    self.ilivetime[i] = self.files[k].livetime
+                    self.irealtime[i] = self.files[k].realtime
+                    #TODO: Check realtime>=livetime
+                    self.istarttime.append(self.files[k].livetime)  
+                    self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
+                    self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime/2.))
+                else:
+                    # files.ftype == ORTEC
+                    # TODO: This has not been tested!
+                    self.idata[i] = self.files[k].data - self.data[i-1]
+                    self.ilivetime[i] = self.files[k].livetime[i] - self.livetime[i-1]
+                    self.irealtime[i] = self.files[k].realtime[i] - self.realtime[i-1]
+                    #TODO: Check realtime>=livetime
+                    self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
+                    self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
+                    self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
+                
+
+            # TODO : add these checks
+            # if min(self.idata[i])<0:
+            #     print("WARNING: Somehow got negative interval counts, this should not happen!!!")
+            #     print(" Spectrum %d"%i)
+            #     for j,d in enumerate(self.idata[i]):
+            #         if d < 0:
+            #             print(" Channel %d"%j)
+            #             self.idata[i][j] = 0
+            # self.elapsed_time_sec[i] = (self.datetime[i] - self.runstarttime).total_seconds()
         print("Sucessfully loaded %d spectrum into self.data"%len(self.data))
         if self.verbose>1:
             s = "Each spectrum is indexed as a list object, starting from 0.\n"
@@ -1431,11 +1435,12 @@ class readchn:
         end = flines.index('<<END>>\n')
         for i in range(start,end):
             fmca.append(int(flines[i]))    
-        fmca = array(fmca)
+        self.data = array(fmca)
         for l in flines:
             if l.startswith("MCAC="): 
                 fMCAC = int(l.split(";")[0].split("=")[1])
-                if fmca.size != fMCAC: raise UnexpectedShit("The num of channels does not agree in this file with the setting")
+                if self.data.size != fMCAC: raise UnexpectedShit("The num of channels does not agree in this file with the setting")
+                self.nchan = fMCAC
             if l.startswith("Real Time: "): fexp_time = l.split(":")
 
     def parse_ortec(self,filestream):
