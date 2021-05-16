@@ -44,8 +44,8 @@ class esc_run:
         else:
             print("No run files specified.")
         # Fill out constants derived from decay chains in isotopes table
-        #self.get_decay_chains()
-        #self.get_U_chain_matrix()
+        self.get_decay_chains()
+        self.get_U_chain_matrix()
         #self.get_Th_chain_matrix()
         
 
@@ -100,13 +100,13 @@ class esc_run:
         for i,k in enumerate(sorted(self.files.keys())):
             self.livetime[i] = self.files[k].livetime
             self.realtime[i] = self.files[k].realtime
+            self.istarttime.append(self.files[k].datetime)
+            self.elapsed_time_sec[i] = (self.istarttime[-1] - self.istarttime[0]).total_seconds()
             if i == 0:
                 self.data[0,:] = self.files[k].data
                 self.idata[0,:] = self.files[k].data
                 self.ilivetime[0] = self.files[k].livetime
                 self.irealtime[0] = self.files[k].realtime
-                #TODO: Check realtime>=livetime
-                self.istarttime.append(self.files[k].datetime)
                 self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]/2.))
                 self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]))
             else:
@@ -116,31 +116,24 @@ class esc_run:
                     self.data[i,:] = self.files[k].data + numpy.sum(self.idata,0)
                     self.ilivetime[i] = self.files[k].livetime
                     self.irealtime[i] = self.files[k].realtime
-                    #TODO: Check realtime>=livetime
-                    self.istarttime.append(self.files[k].livetime)  
                     self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
                     self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime/2.))
                 else:
                     # files.ftype == ORTEC
                     # TODO: This has not been tested!
-                    self.idata[i] = self.files[k].data - self.data[i-1]
+                    self.data[i,:] = self.files[k].data
+                    self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
                     self.ilivetime[i] = self.files[k].livetime[i] - self.livetime[i-1]
                     self.irealtime[i] = self.files[k].realtime[i] - self.realtime[i-1]
                     #TODO: Check realtime>=livetime
                     self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
                     self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
                     self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
-                
-
-            # TODO : add these checks
-            # if min(self.idata[i])<0:
-            #     print("WARNING: Somehow got negative interval counts, this should not happen!!!")
-            #     print(" Spectrum %d"%i)
-            #     for j,d in enumerate(self.idata[i]):
-            #         if d < 0:
-            #             print(" Channel %d"%j)
-            #             self.idata[i][j] = 0
-            # self.elapsed_time_sec[i] = (self.datetime[i] - self.runstarttime).total_seconds()
+        
+        # After building data, do some checks    
+        if self.idata.min() < 0:
+            print("WARNING: Somehow got negative interval counts, this should not happen!!!")
+        # END Checks
         print("Sucessfully loaded %d spectrum into self.data"%len(self.data))
         if self.verbose>1:
             s = "Each spectrum is indexed as a list object, starting from 0.\n"
@@ -150,12 +143,7 @@ class esc_run:
             s+= "A.header[i] has all the header information as a dictionary, keys are:"
             print(s)
             print(self.header[0].keys())
-        
-    
-    def plot_sum(self):
-        fig = plt.plot(self.data[-1])
-        return fig
-
+               
 
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
@@ -170,10 +158,8 @@ class esc_run:
         for peak in peaks:
             if self.data[-1][peak] > threshold*max(self.data[-1]):
                 self.initial_peaks.append(peak)
-        if self.verbose:
-            print("initial_find_peaks:", self.initial_peaks)
+        print("initial_find_peaks:", self.initial_peaks)
         return 
-
 
 
     def fun_gauss_lorentz(self,p):
@@ -296,6 +282,7 @@ class esc_run:
             plt.ylabel('Channel #')
             plt.show() 
         self.esc_calib = {'m':parms[0],'b':parms[1]}
+        print(parms, chi2pdf)
         #return parms,chi2pdf
 
         
@@ -366,14 +353,14 @@ class esc_run:
             for alpha in self.alpha_counts.keys():
                 if alpha == 'Po210': continue
                 print(alpha, ": ", self.alpha_counts[alpha].sum())
-                xerror = numpy.array((numpy.array(self.datetime) - numpy.array(self.istarttime),
-                                      numpy.array(self.iendtime) - numpy.array(self.datetime) ))
+                xerror = numpy.array((numpy.array(self.imidtime) - numpy.array(self.istarttime),
+                                      numpy.array(self.iendtime) - numpy.array(self.imidtime) ))
                 yerror = numpy.zeros((2,self.inum))
                 tmp = scipy.stats.poisson.interval(0.682,self.alpha_counts[alpha])
                 yerror[0,:] = numpy.array(self.alpha_counts[alpha]) - tmp[0]
                 yerror[1,:] = tmp[1] - numpy.array(self.alpha_counts[alpha])
                 
-                plt.errorbar(self.datetime,self.alpha_counts[alpha],xerr=xerror,yerr=yerror,fmt='o')
+                plt.errorbar(self.imidtime,self.alpha_counts[alpha],xerr=xerror,yerr=yerror,fmt='o')
                 leg.append(alpha)
             leg_obj = plt.legend(leg)
             leg_obj.get_frame().set_alpha(0.5)
@@ -381,7 +368,6 @@ class esc_run:
             plt.ylabel('Counts')
             plt.xlabel('Time')
             plt.gcf().autofmt_xdate()
-            print("Close plot to continue...")
             plt.show()
 
 
@@ -438,7 +424,6 @@ class esc_run:
                 plt.plot(self.elapsed_time_sec, model[ialpha]*3600.*24./self.ilivetime, label='%s model'%alpha)
                 leg.append('%s fit'%alpha)
                 chi2[alpha] = (self.alpha_counts[alpha] - model[ialpha])**2. / model[ialpha]
-            print("Close plot to continue")
             leg = plt.legend(loc=1, borderaxespad=0.)
             leg.get_frame().set_alpha(0.5)
             plt.xlabel("Elapsed Time (sec)")
@@ -509,12 +494,12 @@ class esc_run:
         # Loop over intervals (individual spectra)
         #TODO: why integrate over realtime!
         for i in range(self.inum):
-            it0 = ( self.istarttime[i] - self.runstarttime ).total_seconds()
-            itf = ( self.iendtime[i]   - self.runstarttime ).total_seconds()
+            it0 = ( self.istarttime[i] - self.istarttime[0] ).total_seconds()
+            itf = ( self.iendtime[i]   - self.istarttime[0] ).total_seconds()
             ita,istep = numpy.linspace(it0,itf,num=50,endpoint=False,retstep=True)
             # Numerical integration for the interval
             for t in ita:
-                print(Nt(t,N0)*istep)
+                #print(Nt(t,N0)*istep)
                 ndecays[:,i] += Nt(t,N0)*istep
         ndecays = ndecays * self.U_chain_lambdas #TODO: Fix the way livetime is handled
         if self.verbose>1: 
