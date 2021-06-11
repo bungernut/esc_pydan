@@ -63,18 +63,6 @@ class esc_run:
             print("open_runfiles: RUN_PATH=",self.run_path)
         self.files = {}
         # Directory file Extraction
-<<<<<<< HEAD
-        else if (os.path.isdir(self.run_path)):
-            if self.verbose: 
-                print("Opening files in dir: %s"%(self.run_path))
-            for f in os.listdir(self.run_path):
-                if self.verbose:
-                    print(f)
-                if f.split('.')[-1] in ['chn','CHN'] or f.split('.')[-1].isdigit():
-                    self.files[f] = readchn(open(self.run_path +'/'+ f, 'r').read())
-                elif f.split('.')[-1].lower() == 'log':
-                    self.run_log = open(self.run_path +'/'+ f).readlines()
-=======
         if self.verbose: 
             print("Opening files in dir: %s"%(self.run_path))
         for f in os.listdir(self.run_path):
@@ -87,7 +75,6 @@ class esc_run:
             elif f.split('.')[-1].lower() == 'log':
                 # The oldest ORTEC MCA produced a log file but we dont use it...
                 self.run_log = open(self.run_path +'/'+ f).readlines()
->>>>>>> b8bd6ab803a52e2fa5f8afe09ae2835b41086112
         # This is just a quick check that all the files have the same initial character 
         # set, i.e. YYMMDDE# is all the same
         for f in self.files.keys():
@@ -522,12 +509,8 @@ class esc_run:
             ita,istep = numpy.linspace(it0,itf,num=50,endpoint=False,retstep=True)
             # Numerical integration for the interval
             for t in ita:
-<<<<<<< HEAD
-                ndecays[:,i] = ndecays[:,i] + Nt(t,N0)*istep
-=======
                 #print(Nt(t,N0)*istep)
                 ndecays[:,i] += Nt(t,N0)*istep
->>>>>>> b8bd6ab803a52e2fa5f8afe09ae2835b41086112
         ndecays = ndecays * self.U_chain_lambdas #TODO: Fix the way livetime is handled
         if self.verbose>1: 
             print("ndecays=", ndecays)
