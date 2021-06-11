@@ -62,20 +62,8 @@ class esc_run:
         if self.verbose: 
             print("open_runfiles: RUN_PATH=",self.run_path)
         self.files = {}
-        # ZIP file Extraction
-        # Assuming that we only have zip files that are same run/whatever...
-        # WIPP does not ZIP files does it.... Maybe we should zip them....
-        # I would like zips to be default.
-        if self.run_path.split('.')[-1] in ['zip','ZIP']:
-            self.run_file_type = 'zip'
-            import zipfile
-            zf = zipfile.ZipFile(self.run_path)
-            for f in zf.filelist:
-                if f.filename.split('.')[-1].isdigit() or f.filename.split('.')[-1] in ['chn','CHN']:
-                    self.files[f.filename] = readchn(zf.open(f,'r').read())
-                if f.filename.split('.')[-1].lower() == 'log':
-                    self.run_log = zf.open(f,'r').readlines()
         # Directory file Extraction
+<<<<<<< HEAD
         else if (os.path.isdir(self.run_path)):
             if self.verbose: 
                 print("Opening files in dir: %s"%(self.run_path))
@@ -86,6 +74,20 @@ class esc_run:
                     self.files[f] = readchn(open(self.run_path +'/'+ f, 'r').read())
                 elif f.split('.')[-1].lower() == 'log':
                     self.run_log = open(self.run_path +'/'+ f).readlines()
+=======
+        if self.verbose: 
+            print("Opening files in dir: %s"%(self.run_path))
+        for f in os.listdir(self.run_path):
+            if self.verbose:
+                print(f)
+            if f.split('.')[-1] in ['chn','CHN','mca','MCA'] or f.split('.')[-1].isdigit():
+                # mca is from the AmpTek MCAs
+                # CHN or .000 format is from various ORTEC MCAs
+                self.files[f] = readchn(file=self.run_path +'/'+ f)
+            elif f.split('.')[-1].lower() == 'log':
+                # The oldest ORTEC MCA produced a log file but we dont use it...
+                self.run_log = open(self.run_path +'/'+ f).readlines()
+>>>>>>> b8bd6ab803a52e2fa5f8afe09ae2835b41086112
         # This is just a quick check that all the files have the same initial character 
         # set, i.e. YYMMDDE# is all the same
         for f in self.files.keys():
@@ -93,7 +95,7 @@ class esc_run:
                 print(self.files.keys()[0][:8],' != ',f[0:8])
                 raise UnexpectedShit("open_runfiles: Check your runfiles, found different runs mixed in")
         # Get MCA channel data so we know how big the count array needs to be
-        self.nchan = self.files[list(self.files)[0]].nchan
+        self.nchan = self.files[list(self.files.keys())[0]].nchan
         # Number of intervals
         self.inum = len(self.files)
         # Make data arrays
@@ -107,48 +109,45 @@ class esc_run:
         self.elapsed_time_sec = numpy.zeros(self.inum) #I guess this will be the time since start to the bin center
         self.istarttime = []
         self.iendtime = []
-        self.datetime = []
-        self.header = []
-        self.acqtimes = []
+        self.imidtime = []
         # Get the data for the run files, this sort puts them in order of acquisition (hopefully)!!!
         for i,k in enumerate(sorted(self.files.keys())):
-            if i==0:
-                self.runstarttime = self.files[k].runstarttime
-            if i>0 and self.runstarttime != self.files[k].runstarttime:
-                print("Problem. Runs dont start at the same time!?!, spec=",i+1)
-            self.data[i] = self.files[k].data
             self.livetime[i] = self.files[k].livetime
             self.realtime[i] = self.files[k].realtime
-            self.acqtimes.append(self.files[k].header[6]) # String
-            self.header.append({'ftype':self.files[k].header[0],'mca':self.files[k].header[1],'segment':self.files[k].header[2],
-                                'secs':self.files[k].header[3],'realtime':self.files[k].header[4],'livetime':self.files[k].header[5],
-                                'acqtime':self.files[k].header[6],'channoffset':self.files[k].header[7],'nchan':self.files[k].header[8]})
-        # Make array with only the interval accumulated counts now
-        for i in range(len(self.files)):
-            if i==0:
-                self.idata[i] = self.data[i]
-                self.ilivetime[i] = self.livetime[i]
-                self.irealtime[i] = self.realtime[i]
-                #TODO: Check realtime>=livetime
-                self.istarttime.append(self.runstarttime)
-                self.datetime.append(self.runstarttime + datetime.timedelta(seconds=self.irealtime[i]/2.))
-                self.iendtime.append(self.istarttime[0] + datetime.timedelta(seconds=self.irealtime[i]))
+            self.istarttime.append(self.files[k].datetime)
+            self.elapsed_time_sec[i] = (self.istarttime[-1] - self.istarttime[0]).total_seconds()
+            if i == 0:
+                self.data[0,:] = self.files[k].data
+                self.idata[0,:] = self.files[k].data
+                self.ilivetime[0] = self.files[k].livetime
+                self.irealtime[0] = self.files[k].realtime
+                self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]/2.))
+                self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]))
             else:
-                self.idata[i] = self.data[i] - self.data[i-1]
-                self.ilivetime[i] = self.livetime[i] - self.livetime[i-1]
-                self.irealtime[i] = self.realtime[i] - self.realtime[i-1]
-                #TODO: Check realtime>=livetime
-                self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
-                self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
-                self.datetime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
-            if min(self.idata[i])<0:
-                print("WARNING: Somehow got negative interval counts, this should not happen!!!")
-                print(" Spectrum %d"%i)
-                for j,d in enumerate(self.idata[i]):
-                    if d < 0:
-                        print(" Channel %d"%j)
-                        self.idata[i][j] = 0
-            self.elapsed_time_sec[i] = (self.datetime[i] - self.runstarttime).total_seconds()
+                if self.files[k].ftype=="AmpTek":
+                    # AMPTEK data is not cumulitive so have to handle it differently from ORTEC
+                    self.idata[i,:] = self.files[k].data
+                    self.data[i,:] = self.files[k].data + numpy.sum(self.idata,0)
+                    self.ilivetime[i] = self.files[k].livetime
+                    self.irealtime[i] = self.files[k].realtime
+                    self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
+                    self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime/2.))
+                else:
+                    # files.ftype == ORTEC
+                    # TODO: This has not been tested!
+                    self.data[i,:] = self.files[k].data
+                    self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
+                    self.ilivetime[i] = self.files[k].livetime[i] - self.livetime[i-1]
+                    self.irealtime[i] = self.files[k].realtime[i] - self.realtime[i-1]
+                    #TODO: Check realtime>=livetime
+                    self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
+                    self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
+                    self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
+        
+        # After building data, do some checks    
+        if self.idata.min() < 0:
+            print("WARNING: Somehow got negative interval counts, this should not happen!!!")
+        # END Checks
         print("Sucessfully loaded %d spectrum into self.data"%len(self.data))
         if self.verbose>1:
             s = "Each spectrum is indexed as a list object, starting from 0.\n"
@@ -158,12 +157,7 @@ class esc_run:
             s+= "A.header[i] has all the header information as a dictionary, keys are:"
             print(s)
             print(self.header[0].keys())
-        
-    
-    def plot_sum(self):
-        fig = plt.plot(self.data[-1])
-        return fig
-
+               
 
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
@@ -178,10 +172,8 @@ class esc_run:
         for peak in peaks:
             if self.data[-1][peak] > threshold*max(self.data[-1]):
                 self.initial_peaks.append(peak)
-        if self.verbose:
-            print("initial_find_peaks:", self.initial_peaks)
+        print("initial_find_peaks:", self.initial_peaks)
         return 
-
 
 
     def fun_gauss_lorentz(self,p):
@@ -304,6 +296,7 @@ class esc_run:
             plt.ylabel('Channel #')
             plt.show() 
         self.esc_calib = {'m':parms[0],'b':parms[1]}
+        print(parms, chi2pdf)
         #return parms,chi2pdf
 
         
@@ -374,14 +367,14 @@ class esc_run:
             for alpha in self.alpha_counts.keys():
                 if alpha == 'Po210': continue
                 print(alpha, ": ", self.alpha_counts[alpha].sum())
-                xerror = numpy.array((numpy.array(self.datetime) - numpy.array(self.istarttime),
-                                      numpy.array(self.iendtime) - numpy.array(self.datetime) ))
+                xerror = numpy.array((numpy.array(self.imidtime) - numpy.array(self.istarttime),
+                                      numpy.array(self.iendtime) - numpy.array(self.imidtime) ))
                 yerror = numpy.zeros((2,self.inum))
                 tmp = scipy.stats.poisson.interval(0.682,self.alpha_counts[alpha])
                 yerror[0,:] = numpy.array(self.alpha_counts[alpha]) - tmp[0]
                 yerror[1,:] = tmp[1] - numpy.array(self.alpha_counts[alpha])
                 
-                plt.errorbar(self.datetime,self.alpha_counts[alpha],xerr=xerror,yerr=yerror,fmt='o')
+                plt.errorbar(self.imidtime,self.alpha_counts[alpha],xerr=xerror,yerr=yerror,fmt='o')
                 leg.append(alpha)
             leg_obj = plt.legend(leg)
             leg_obj.get_frame().set_alpha(0.5)
@@ -445,7 +438,6 @@ class esc_run:
                 plt.plot(self.elapsed_time_sec, model[ialpha]*3600.*24./self.ilivetime, label='%s model'%alpha)
                 leg.append('%s fit'%alpha)
                 chi2[alpha] = (self.alpha_counts[alpha] - model[ialpha])**2. / model[ialpha]
-            print("Close plot to continue")
             leg = plt.legend(loc=1, borderaxespad=0.)
             leg.get_frame().set_alpha(0.5)
             plt.xlabel("Elapsed Time (sec)")
@@ -525,12 +517,17 @@ class esc_run:
         # Loop over intervals (individual spectra)
         #TODO: why integrate over realtime!
         for i in range(self.inum):
-            it0 = ( self.istarttime[i] - self.runstarttime ).total_seconds()
-            itf = ( self.iendtime[i]   - self.runstarttime ).total_seconds()
+            it0 = ( self.istarttime[i] - self.istarttime[0] ).total_seconds()
+            itf = ( self.iendtime[i]   - self.istarttime[0] ).total_seconds()
             ita,istep = numpy.linspace(it0,itf,num=50,endpoint=False,retstep=True)
             # Numerical integration for the interval
             for t in ita:
+<<<<<<< HEAD
                 ndecays[:,i] = ndecays[:,i] + Nt(t,N0)*istep
+=======
+                #print(Nt(t,N0)*istep)
+                ndecays[:,i] += Nt(t,N0)*istep
+>>>>>>> b8bd6ab803a52e2fa5f8afe09ae2835b41086112
         ndecays = ndecays * self.U_chain_lambdas #TODO: Fix the way livetime is handled
         if self.verbose>1: 
             print("ndecays=", ndecays)
@@ -1251,19 +1248,47 @@ class readchn:
         self.verbose = False
         if 'verbose' in kwargs.keys():
             self.verbose = kwargs['verbose']
+            print("Verbose=True")
         self.from_file = None
         if 'file' in kwargs.keys():
+            if self.verbose == True: print("file=", kwargs['file'])
             self.from_file = kwargs['file']
+        if kwargs['file'].split('.')[-1].lower() == 'mca':
+            # AmpTek MCA file 
+            filestream = open(kwargs['file'],'r')
+            self.parse_amptek(filestream)
+        else:
             filestream = open(kwargs['file'],'rb').read()
-        self.header,self.data = self.parse_filestream(filestream)
-        (self.ftype,self.mca_num,self.segment,self.secs,self.realtime,self.livetime
-        ,self.acqtime,self.channoffset,self.nchan)=self.header
-        self.convert_numpy()
+            self.parse_ortec(filestream)
+        #(self.ftype, self.mca_num, self.segment, self.secs, self.realtime, self.livetime,
+        #self.acqtime, self.channoffset, self.nchan)=self.header
         if self.verbose: self.Print()
     
-    def parse_filestream(self,filestream):
+    def parse_amptek(self, filestream):
+        from numpy import array
+        self.ftype = "AmpTek"
+        flines = filestream.readlines()
+        self.livetime = float(flines[7].split(' - ')[1])
+        self.realtime = float(flines[8].split(' - ')[1])
+        fdate_str = flines[9].split(' - ')[1][:-1]
+        self.datetime = datetime.datetime.strptime(fdate_str, '%m/%d/%Y %H:%M:%S')
+        fmca = []
+        start = flines.index('<<DATA>>\n')+1
+        end = flines.index('<<END>>\n')
+        for i in range(start,end):
+            fmca.append(int(flines[i]))    
+        self.data = array(fmca)
+        for l in flines:
+            if l.startswith("MCAC="): 
+                fMCAC = int(l.split(";")[0].split("=")[1])
+                if self.data.size != fMCAC: raise UnexpectedShit("The num of channels does not agree in this file with the setting")
+                self.nchan = fMCAC
+            if l.startswith("Real Time: "): fexp_time = l.split(":")
+
+    def parse_ortec(self,filestream):
         import struct
         from numpy import array
+        self.ftype = "Ortec"
         #the header contains the following: (ftype,mca_num,segment,secs,realtime,livetime,acqtime,channoffset,nchan)
         hdrfmt='h h h 2s i i 12s h h'
         hdrsize=struct.calcsize(hdrfmt)
@@ -1272,21 +1297,18 @@ class readchn:
         if hdr[8]<=0: raise ValueError('Empty Header?')
         datafmt="%ii"%(hdr[8]) # hdr[8] is the number of channels and hdr[7] is the channel offset
         datasize=struct.calcsize(datafmt)
-        data=array(struct.unpack(datafmt,filestream[hdrsize:hdrsize+datasize]),dtype='i')
-        return hdr,data
-
-    def convert_numpy(self):
-        self.nchan = int(self.nchan)
-        self.livetime = int(self.livetime)/50. #seconds since start of run
-        self.realtime = int(self.realtime)/50. #seconds since start of run
-        #print(str(self.acqtime[:7])+str(self.acqtime[8:])+str(self.secs),"%d%b%y%H%M%S")
-        self.runstarttime = datetime.datetime.strptime((self.acqtime[:7]+self.acqtime[8:]+self.secs).decode('utf-8'),"%d%b%y%H%M%S")
+        self.data=array(struct.unpack(datafmt,filestream[hdrsize:hdrsize+datasize]),dtype='i') 
+        self.nchan = int(hdr[8])
+        self.runstartdatetime = datetime.datetime.strptime((hdr[6][:7]+hdr[6][8:]+hdr[3]).decode('utf-8'),"%d%b%y%H%M%S")
+        self.livetime = int(hdr[5])/50. #seconds since start of run
+        self.realtime = int(hdr[4])/50. #seconds since start of run
+        self.datetime = self.runstartdatetime + datetime.timedelta(seconds=self.realtime)
         
     def Print(self):
         print("READCHN ------------------------------------------------------")
         print(" From File?: %s"%(str(self.from_file)))
-        print(" Date = %s"%(self.datetime_istart.strftime("%Y/%m/%d  %H:%M:%S")))
-        print(" Secs=%d, RealTime=%d, LiveTime=%d"%(self.secs,self.realtime,self.livetime))
+        print(" Date = %s"%(self.datetime.strftime("%Y/%m/%d  %H:%M:%S")))
+        print(" RealTime=%d, LiveTime=%d"%(self.realtime,self.livetime))
         print("--------------------------------------------------------------")
 
 
