@@ -1238,7 +1238,7 @@ class readchn:
             self.from_file = kwargs['file']
         if kwargs['file'].split('.')[-1].lower() == 'mca':
             # AmpTek MCA file 
-            filestream = open(kwargs['file'],'r')
+            filestream = open(kwargs['file'],'r', encoding='utf-8', errors='ignore')
             self.parse_amptek(filestream)
         else:
             filestream = open(kwargs['file'],'rb').read()
