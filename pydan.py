@@ -124,8 +124,8 @@ class esc_run:
                     # TODO: This has not been tested!
                     self.data[i,:] = self.files[k].data
                     self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
-                    self.ilivetime[i] = self.files[k].livetime[i] - self.livetime[i-1]
-                    self.irealtime[i] = self.files[k].realtime[i] - self.realtime[i-1]
+                    self.ilivetime[i] = self.files[k].livetime - self.livetime[i-1]
+                    self.irealtime[i] = self.files[k].realtime - self.realtime[i-1]
                     #TODO: Check realtime>=livetime
                     self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
                     self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
@@ -1283,8 +1283,8 @@ class readchn:
         self.data=array(struct.unpack(datafmt,filestream[hdrsize:hdrsize+datasize]),dtype='i') 
         self.nchan = int(hdr[8])
         self.runstartdatetime = datetime.datetime.strptime((hdr[6][:7]+hdr[6][8:]+hdr[3]).decode('utf-8'),"%d%b%y%H%M%S")
-        self.livetime = int(hdr[5])/50. #seconds since start of run
-        self.realtime = int(hdr[4])/50. #seconds since start of run
+        self.livetime = int(hdr[5])/50.0 #seconds since start of run
+        self.realtime = int(hdr[4])/50.0 #seconds since start of run
         self.datetime = self.runstartdatetime + datetime.timedelta(seconds=self.realtime)
         
     def Print(self):
