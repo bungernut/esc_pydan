@@ -126,9 +126,9 @@ class esc_run:
                     self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
                     self.ilivetime[i] = self.files[k].livetime - self.livetime[i-1]
                     self.irealtime[i] = self.files[k].realtime - self.realtime[i-1]
-                    #TODO: Check realtime>=livetime
-                    self.istarttime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i-1]))
-                    self.iendtime.append(self.runstarttime + datetime.timedelta(seconds=self.realtime[i]))
+                    # TODO: Check realtime>=livetime
+                    self.istarttime.append(self.files[k].runstartdatetime + datetime.timedelta(seconds=self.realtime[i-1]))
+                    self.iendtime.append(self.files[k].runstartdatetime + datetime.timedelta(seconds=self.realtime[i]))
                     self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
         
         # After building data, do some checks    
@@ -283,6 +283,7 @@ class esc_run:
             plt.ylabel('Channel #')
             plt.show() 
         self.esc_calib = {'m':parms[0],'b':parms[1]}
+        self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
         print(parms, chi2pdf)
         #return parms,chi2pdf
 
