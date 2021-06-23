@@ -102,7 +102,7 @@ class esc_run:
             self.livetime[i] = self.files[k].livetime
             self.realtime[i] = self.files[k].realtime
             self.istarttime.append(self.files[k].datetime)
-            self.elapsed_time_sec[i] = (self.istarttime[-1] - self.istarttime[0]).total_seconds()
+            self.elapsed_time_sec[i] = (self.files[k].datetime - self.istarttime[0]).total_seconds()
             if i == 0:
                 self.data[0,:] = self.files[k].data
                 self.idata[0,:] = self.files[k].data
@@ -119,15 +119,13 @@ class esc_run:
                     self.irealtime[i] = self.files[k].realtime
                     self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
                     self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime/2.))
-                else:
-                    # files.ftype == ORTEC
+                elif self.files[k].ftype=="Ortec":  
                     # TODO: This has not been tested!
                     self.data[i,:] = self.files[k].data
                     self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
                     self.ilivetime[i] = self.files[k].livetime - self.livetime[i-1]
                     self.irealtime[i] = self.files[k].realtime - self.realtime[i-1]
                     # TODO: Check realtime>=livetime
-                    self.istarttime.append(self.files[k].runstartdatetime + datetime.timedelta(seconds=self.realtime[i-1]))
                     self.iendtime.append(self.files[k].runstartdatetime + datetime.timedelta(seconds=self.realtime[i]))
                     self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
         
@@ -1277,12 +1275,14 @@ class readchn:
         hdrfmt='h h h 2s i i 12s h h'
         hdrsize=struct.calcsize(hdrfmt)
         hdr=struct.unpack(hdrfmt,filestream[:hdrsize])
+        self.hdr = hdr
         if hdr[0]!=-1: raise ValueError('The file is not recognised as Ortec CHN format')
         if hdr[8]<=0: raise ValueError('Empty Header?')
         datafmt="%ii"%(hdr[8]) # hdr[8] is the number of channels and hdr[7] is the channel offset
         datasize=struct.calcsize(datafmt)
         self.data=array(struct.unpack(datafmt,filestream[hdrsize:hdrsize+datasize]),dtype='i') 
         self.nchan = int(hdr[8])
+        # runstartdatetime seems to always be the time of the start of the first interval
         self.runstartdatetime = datetime.datetime.strptime((hdr[6][:7]+hdr[6][8:]+hdr[3]).decode('utf-8'),"%d%b%y%H%M%S")
         self.livetime = int(hdr[5])/50.0 #seconds since start of run
         self.realtime = int(hdr[4])/50.0 #seconds since start of run
