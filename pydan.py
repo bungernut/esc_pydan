@@ -176,7 +176,8 @@ class esc_run:
                 Y[i] = p[0] * math.exp(-0.5*((x-p[1])/p[2])**2.)
             else:
                 Y[i] = p[0] * (p[3]/2.)**2./((x-p[1])**2.+(p[3]/2.)**2.)
-            if Y[i] < 1.e-6: Y[i] = 0
+            if Y[i] < p[0]*3.0e-4: Y[i] = 0
+            if Y[i] < 1.0e-3: Y[i] = 0
         return Y
 
 
