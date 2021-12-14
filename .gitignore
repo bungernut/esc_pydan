@@ -1,0 +1,5 @@
+*.mca
+*.ipynb
+*.pyc
+*.csv
+*.orig
