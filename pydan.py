@@ -47,7 +47,7 @@ class esc_run:
         # Fill out constants derived from decay chains in isotopes table
         self.get_decay_chains()
         self.get_U_chain_matrix()
-        #self.get_Th_chain_matrix()
+        self.get_Th_chain_matrix()
         
 
     def open_runfiles(self, fp):
@@ -533,6 +533,7 @@ class esc_run:
             #if self.verbose>1:
             #    print "%s: t12=%.2e sec, lambda=%.2e 1/sec"%(self.decay_chain_U[i]['decay'],self.decay_chain_U[i]['T12'],decay_chain_lambdas[i])
         # Get eigenvalues and vectors
+        self.U_chain_matrix = A
         evalue,evector = numpy.linalg.eig(A)
         # Verbose Printout shows matrix A and eigenvalue/vector pairs
         if self.verbose>1:
@@ -550,6 +551,41 @@ class esc_run:
         self.U_chain_evector = evector
         self.U_chain_evalue  = evalue
         self.U_chain_lambdas = decay_chain_lambdas
+
+    def get_Th_chain_matrix(self):
+        """
+        This just grabs data from isotopes table about the Th chain for the diff'e'qs
+        Adds attribute used in modeling Th chain. 
+        Runs in __init__ since this is all constants.
+        """
+        A = numpy.zeros((len(self.decay_chain_Th),len(self.decay_chain_Th)))
+        decay_chain_lambdas = numpy.zeros((len(self.decay_chain_Th),1))
+        for i in range(len(self.decay_chain_Th)):
+            A[i,i] = -1*ln2/self.decay_chain_Th[i]['T12'] # 1/sec
+            decay_chain_lambdas[i] = ln2/self.decay_chain_Th[i]['T12']
+            if i+1<len(self.decay_chain_Th):
+                A[i+1,i] = ln2/self.decay_chain_Th[i]['T12']
+            #if self.verbose>1:
+            #    print "%s: t12=%.2e sec, lambda=%.2e 1/sec"%(self.decay_chain_U[i]['decay'],self.decay_chain_U[i]['T12'],decay_chain_lambdas[i])
+        # Get eigenvalues and vectors
+        self.Th_chain_matrix = A
+        evalue,evector = numpy.linalg.eig(A)
+        # Verbose Printout shows matrix A and eigenvalue/vector pairs
+        if self.verbose>1:
+            #print "A="
+            self.print_mat(A)
+            #print "\n"
+            #print "Eigenvalue: Eigenvector"
+            #for i in range(len(evalue)):
+            #    print '%d:'%i, evalue[i], evector[:,i]
+            #print "\n"
+            #print "V="
+            self.print_mat(evector)
+            #print "V^{-1}="
+            self.print_mat(numpy.linalg.inv(evector))
+        self.Th_chain_evector = evector
+        self.Th_chain_evalue  = evalue
+        self.Th_chain_lambdas = decay_chain_lambdas
 
 
     def print_mat(self,mat):
