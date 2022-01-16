@@ -6,31 +6,27 @@ import datetime
 import pickle
 import math
 import scipy
+from scipy.optimize.moduleTNC import minimize
+from scipy.optimize import minimize_scalar
 import scipy.stats
 import scipy.signal
 import scipy.optimize
-import lmfit
-#import pylab
 import matplotlib
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
+import lmfit
 
-ln2 = numpy.log(2)
 
 class esc_run:
     """
     This handles a set of ESC files associeated with an ESC run
     It opens all files associeated with the run if you give it a zip file or directory
     It reads them in and populated this.data and this.idata fields
-    It can try to figure out the spectral peak assignments and determine the energy calibration
-    It can fit the spectral shape of the final spectrum
-    It can determine the number of counts in each peak as a function of time
+    TODO: combine runs, rebin data, add plots?
     """
     def __init__(self,run_path=None, verbose=False):
         self.verbose = False
-        self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
-        self.esc_calib = None
         #parse arguments
         if verbose == True:
             print("Setting Verbose = True")
@@ -45,9 +41,9 @@ class esc_run:
         else:
             print("No run files specified.")
         # Fill out constants derived from decay chains in isotopes table
-        self.get_decay_chains()
-        self.get_U_chain_matrix()
-        self.get_Th_chain_matrix()
+        #self.get_decay_chains()
+        #self.get_U_chain_matrix()
+        #self.get_Th_chain_matrix()
         
 
     def open_runfiles(self, fp):
@@ -93,7 +89,7 @@ class esc_run:
         self.ilivetime = numpy.zeros(self.inum)
         self.realtime = numpy.zeros(self.inum)
         self.irealtime = numpy.zeros(self.inum)
-        self.elapsed_time_sec = numpy.zeros(self.inum) #I guess this will be the time since start to the bin center
+        self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
         self.istarttime = []
         self.iendtime = []
         self.imidtime = []
@@ -144,6 +140,35 @@ class esc_run:
             print(self.header[0].keys())
                
 
+
+class fit_peaks:
+    """
+    It can try to figure out the spectral peak assignments and determine the energy calibration
+    It can fit the spectral shape of the final spectrum
+    It can determine the number of counts in each peak as a function of time
+    the output needs to be fitte
+    """
+    def __init__(self, rundata, verbose=False): 
+        import lmfit #import minimize, Parameters
+        self.verbose=False
+        if verbose == True:
+            print("Setting Verbose = True")
+            self.verbose = True
+        self.data = rundata.data
+        self.idata = rundata.idata
+        self.livetime = rundata.livetime
+        self.ilivetime = rundata.ilivetime
+        self.realtime = rundata.realtime
+        self.irealtime = rundata.irealtime
+        self.elapsed_time_sec = rundata.elapsed_time_sec
+        self.istarttime = rundata.istarttime
+        self.iendtime = rundata.iendtime
+        self.imidtime = rundata.imidtime
+        self.nchan = rundata.nchan
+        self.sum_spec = rundata.sum_spec
+        self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
+        self.esc_calib = None # Holds calibration parameters
+
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
         Finds peaks in sum_spec with the SciPy (version >0.11) builtin find_peaks_cwt() function. 
@@ -160,25 +185,177 @@ class esc_run:
         print("initial_find_peaks:", self.initial_peaks)
         return 
 
+    def linear_energy_fit_multipeak(self, peak_list, alpha_list):
+        """
+        Allowes the user to input peak positions and corresponding alphas
+        to create a calibration for the detector.
+        linear_energy_fit(peak_list=[], alpha_list=[])
+        alpha_list is subset of ['Po210','Po214','Po218','Po216','Po212']
+        """
+        alpha_energy = []
+        for alpha in alpha_list:
+            alpha_energy.append(decay_data[alpha][0]['energy'])
+        alpha_energy.sort()
+        peak_list.sort()
+        alpha_energy = numpy.array(alpha_energy)
+        peak_list = numpy.array(peak_list)
+        parms = numpy.polyfit(alpha_energy,peak_list,1)
+        chi2pdf = numpy.sum((numpy.polyval(parms, alpha_energy) - peak_list) ** 2)/2.
+        if self.verbose:
+            print(alpha_energy,peak_list)
+            plt.plot(alpha_energy,peak_list,'o')
+            plt.plot(alpha_energy,numpy.polyval(parms,alpha_energy))
+            plt.title('Linear Energy Fit y=%0.3fx+%0.3f'%(parms[0],parms[1]))
+            plt.xlabel('Energy (MeV)')
+            plt.ylabel('Channel #')
+            plt.show() 
+        self.esc_calib = {'m':parms[0],'b':parms[1]}
+        self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
+        print(parms, chi2pdf)
+        #return parms,chi2pdf
+    
 
-    def fun_gauss_lorentz(self,p):
-        """
-        Returns y=fn(x) for lorentz<x<gauss function given
-          p[0] = Amplitude
-          p[1] = Peak Center
-          p[2] = Gaussian sigma
-          p[3] = Lorentzian sigma
-        """
-        X = numpy.arange(0,self.sum_spec.size)
+    # def multi_peak_fit(self):
+    #     """
+    #     This is used to fit individual peaks of a calibrated ESC to determine 
+    #     initial conditions for the full fit of the spectrum
+    #     TODO: Should prob make this much less of a fit and more of a peak finder and height
+    #     limit the width maybe to somethign like 1/2 peak height?
+    #     """
+    #     if len(self.alpha_list)<1: 
+    #         print("multi_peak_pdf: no alphas in alpha_list to fit to")
+    #     if self.esc_calib == None:
+    #         print("multi_peak_pdf: the esc is not calibrated so I can't make a PDF")
+    #     # Lets send each peak to the guess sigmas function to get intial estimates
+    #     self.alpha_peak_fits = {}
+    #     multi_peak_parms = []
+    #     for alpha in self.alpha_list:
+    #         self.alpha_peak_fits[alpha] = {}
+    #         print(decay_data[alpha][0])
+    #         print(self.esc_calib)
+    #         self.alpha_peak_fits[alpha]['peak_pos'] = decay_data[alpha][0]['energy'] * self.esc_calib['m'] + self.esc_calib['b']
+    #         print(self.alpha_peak_fits[alpha]['peak_pos'])
+    #         self.alpha_peak_fits[alpha]['peak_fit'] = self.fit_peak(peak_pos=int(self.alpha_peak_fits[alpha]['peak_pos']))
+    #         for i in ['Amplitude','PeakPos','GausW','LorW']:
+    #             multi_peak_parms.append(self.alpha_peak_fits[alpha]['peak_fit'][i])
+    #     print("multi_peak_pdf NLL input", multi_peak_parms)
+    #     resid = lambda p: sum((self.sum_spec - self.fun_multi_peak(p))**2)   
+    #     fit_res = scipy.optimize.minimize(resid,multi_peak_parms)
+    #     self.alpha_peaks_fit = {}
+    #     self.peak_pdfs = {}
+    #     for i,alpha in enumerate(self.alpha_list):
+    #         self.alpha_peaks_fit[alpha] = {'Amplitude':fit_res.x[i*4+0], 'PeakPos':fit_res.x[i*4+1], 'GausW':fit_res.x[i*4+2], 'LorW':fit_res.x[i*4+3]}
+    #         self.peak_pdfs[alpha] = self.fun_gaus_lornz([fit_res.x[i*4+0],fit_res.x[i*4+1],fit_res.x[i*4+2],fit_res.x[i*4+3]])    
+    #     print(self.alpha_peaks_fit)
+    #     #return multi_peak_parms   
+    # def fun_gaus_lornz_chan(self,p):
+    #     """
+    #     Returns y=fn(x) for lorentz<x<gauss function given
+    #       p[0] = Amplitude
+    #       p[1] = Peak Center
+    #       p[2] = Gaussian sigma
+    #       p[3] = Lorentzian sigma
+    #     """
+    #     X = numpy.arange(0,self.sum_spec.size)
+    #     Y = numpy.zeros(self.sum_spec.size)
+    #     for i,x in enumerate(X):
+    #         if x>p[1]:
+    #             Y[i] = p[0] * math.exp(-0.5*((x-p[1])/p[2])**2.)
+    #         else:
+    #             Y[i] = p[0] * (p[3]/2.)**2./((x-p[1])**2.+(p[3]/2.)**2.)
+    #         if Y[i] < p[0]*3.0e-4: Y[i] = 0
+    #         if Y[i] < 1.0e-3: Y[i] = 0
+    #     return Y
+    # def initial_peak_fit(self):
+    #     self.initial_peak_fits = {}
+    #     for alpha in self.alpha_list:
+    #         alpha_e = decay_data[alpha][0]['energy']
+    #         alpha_chn = alpha_e * self.esc_calib['m'] + self.esc_calib['b']
+            
+    #         self.initial_peak_fits[alpha] = {}
+    #         self.initial_peak_fits[alpha]['peak_pos'] \
+    #                 = decay_data[alpha][0]['energy'] * self.esc_calib['m'] + self.esc_calib['b']
+    #         print(self.initial_peak_fits[alpha]['peak_pos'])
+    #         self.initial_peak_fits[alpha]['peak_fit'] \
+    #                 = self.fit_peak(peak_pos=int(self.initial_peak_fits[alpha]['peak_pos']))
+
+    def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
         Y = numpy.zeros(self.sum_spec.size)
         for i,x in enumerate(X):
-            if x>p[1]:
-                Y[i] = p[0] * math.exp(-0.5*((x-p[1])/p[2])**2.)
+            if x>alpha_e:
+                Y[i] = alpha_A * math.exp(-0.5*((x-alpha_e)/gw)**2.)
             else:
-                Y[i] = p[0] * (p[3]/2.)**2./((x-p[1])**2.+(p[3]/2.)**2.)
-            if Y[i] < p[0]*3.0e-4: Y[i] = 0
+                Y[i] = alpha_A * (lw/2.)**2./((x-alpha_e)**2.+(lw/2.)**2.)
+            if Y[i] < alpha_A*3.0e-4: Y[i] = 0
             if Y[i] < 1.0e-3: Y[i] = 0
         return Y
+
+    def lmfit_multi_peak_fun(self, parms):
+        # unpack parameters: extract .value attribute for each parameter
+        parvals = parms.valuesdict()
+        x = (numpy.arange(self.nchan)-parvals["x_b"])/parvals["x_m"]
+        
+        APo210 = parvals['APo210']
+        APo218 = parvals['APo218']
+        APo214 = parvals['APo214']
+        APo216 = parvals['APo216']
+        NPo212 = parvals['NPo212']
+        GausW  = parvals['GausW']
+        LornW  = parvals['LornW']
+
+        yPo210 = self.fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
+        yPo218 = self.fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
+        yPo214 = self.fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
+        yPo216 = self.fun_gaus_lornz(x,APo216,decay_data["Po216"][0]['energy'],GausW,LornW)
+        
+        # This is the integral of a alpha-peak with this resolution and a peak-height of 1
+        # This is used to set the peak heights of the Bi212 peaks from NPo212
+        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
+        ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
+        ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
+
+        yBi212_1 = self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
+        yBi212_2 = self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
+        yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
+        
+        return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3)
+
+    def residual(self, parms, data):
+        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<10,1,0)
+        return self.lmfit_multi_peak_fun(parms) - data
+    
+    def lmfit_peaks(self):
+        """
+        Need to run multi_peak_fit() first to get initial conditions and also need a ESC calibration
+        This is done with linear_energy_fit_multipoint(), then probably run multi_peak_fit() and 
+        then redo the linear_energy_fit_multipoint() with the fit peaks.
+        TODO: Add floating energy scale eventually and ways to toggle various parts of the fit
+        """
+        p = lmfit.Parameters()
+        # Energy Calibration Parameters
+        p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
+        p.add("x_b",value=self.esc_calib['b'],vary=True)
+        # ESC Response
+        p.add("GausW",value=0.03,min=0)
+        p.add("LornW",value=0.08,min=0)
+        #parms.add("Po212_bratio",value=Po212_bratio,vary=False)
+        # Alpha Peak Heights
+        for alpha in ['Po210','Po214','Po218','Po216']:
+            if alpha in self.alpha_list:
+                # if alpha in self.alpha_peak_fits.keys():
+                #     p.add(alpha, value=self.alpha_peak_fits[alpha]['peak_fit']['Amplitude'], vary=True, min=0)
+                # else:
+                alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+                p.add("A"+alpha, value=self.sum_spec[int(alpha_chn)], vary=True, min=0)
+            else:
+                p.add(alpha, value=0.0, vary=False)
+        # Special case for Po212, which we will set it's N by ROI method
+        p.add("NPo212", value=sum(self.sum_spec[490:590]), vary=False)
+        self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
+        print(self.lmfit_out)
+        
+
 
 
     def fun_multi_peak(self,p):
@@ -195,7 +372,7 @@ class esc_run:
         #print p
         for i in range(len(p)//4):
             #print i
-            Y += self.fun_gauss_lorentz(p[i*4:i*4+4])
+            Y += self.fun_gaus_lornz(p[i*4:i*4+4])
         return Y
         
     
@@ -207,7 +384,7 @@ class esc_run:
         return self.fun_multi_peak(p) - self.sum_spec * numpy.log(self.fun_multi_peak(p))
 
 
-    def fit_peak(self,peak_pos=None):
+    def fit_peak(self,peak_pos):
         """
         Takes the sum_spec and trys to determine the peak widths (sigma) based on
         value of the half height width. Returns (Laurentz_sigma, Gauss_sigma)
@@ -215,9 +392,6 @@ class esc_run:
         Lorentz_FWHM = sigma
         Gauss_FWHM   = 2.355*sigma
         """
-        if peak_pos == None:
-            # Use the largest peak
-            peak_pos = self.sum_spec.argmax()
         peak_height = self.sum_spec[peak_pos]
         gauss_width, lorentz_width = None, None
         for x in range(40):
@@ -237,7 +411,7 @@ class esc_run:
         if self.verbose and None not in (gauss_width,lorentz_width):
             print("guess_sigmas:")
             print("Lorentz_width=%s, Gauss_width=%s"%(lorentz_width, gauss_width))
-        resid = lambda p: sum((self.sum_spec[peak_pos-40:peak_pos+20] - self.fun_gauss_lorentz(p)[peak_pos-40:peak_pos+20])**2)    
+        resid = lambda p: sum((self.sum_spec[peak_pos-40:peak_pos+20] - self.fun_gaus_lornz(p)[peak_pos-40:peak_pos+20])**2)    
         initial_p = [self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width]    
         fit_res = scipy.optimize.minimize(resid,initial_p)
         if self.verbose:
@@ -245,75 +419,19 @@ class esc_run:
             print("Initial guess = [%d,%d,%.2f,%.2f]"%(self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width))
             print("Fit result = [%d,%d,%.2f,%.2f]"%(fit_res.x[0],fit_res.x[1],fit_res.x[2],fit_res.x[3]))
             plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.sum_spec[peak_pos-40:peak_pos+20],'k',label="Sum Spec")
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gauss_lorentz(initial_p)[peak_pos-40:peak_pos+20],'r', label="Initial Parms")
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gauss_lorentz(fit_res.x)[peak_pos-40:peak_pos+20],'b.', label="Final Fit")
+            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gaus_lornz(initial_p)[peak_pos-40:peak_pos+20],'r', label="Initial Parms")
+            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gaus_lornz(fit_res.x)[peak_pos-40:peak_pos+20],'b.', label="Final Fit")
             plt.legend()
             plt.show()
         fit_dict = {'Amplitude':fit_res.x[0], 'PeakPos':fit_res.x[1], 'GausW':fit_res.x[2], 'LorW':fit_res.x[3]}
         return fit_dict
 
 
-    def linear_energy_fit_multipoint(self, peak_list, alpha_list):
-        """
-        Allowes the user to input peak positions and corresponding alphas
-        to create a calibration for the detector.
-        linear_energy_fit(peak_list=[], alpha_list=[])
-        peaks are intergers
-        alpha_list is subset of ['Zero','Po210','Po214','Po218','Po216','Po212']
-        """
-        alpha_energy = []
-        for alpha in alpha_list:
-            if alpha == 'Zero':
-                alpha_energy.append(0.0)
-            else:
-                alpha_energy.append(decays[alpha][0]['energy'])
-        alpha_energy.sort()
-        peak_list.sort()
-        alpha_energy = numpy.array(alpha_energy)
-        peak_list = numpy.array(peak_list)
-        parms = numpy.polyfit(alpha_energy,peak_list,1)
-        chi2pdf = numpy.sum((numpy.polyval(parms, alpha_energy) - peak_list) ** 2)/2.
-        if self.verbose:
-            print(alpha_energy,peak_list)
-            plt.plot(alpha_energy,peak_list,'o')
-            plt.plot(alpha_energy,numpy.polyval(parms,alpha_energy))
-            plt.title('Linear Energy Fit y=%0.3fx+%0.3f'%(parms[0],parms[1]))
-            plt.xlabel('Energy (MeV)')
-            plt.ylabel('Channel #')
-            plt.show() 
-        self.esc_calib = {'m':parms[0],'b':parms[1]}
-        self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
-        print(parms, chi2pdf)
-        #return parms,chi2pdf
 
-        
-    def multi_peak_fit(self):
-        if len(self.alpha_list)<1: 
-            print("multi_peak_pdf: no alphas in alpha_list to fit to")
-        if self.esc_calib == None:
-            print("multi_peak_pdf: the esc is not calibrated so I can't make a PDF")
-        # Lets send each peak to the guess sigmas function to get intial estimates
-        self.alpha_peak_fits = {}
-        multi_peak_parms = []
-        for alpha in self.alpha_list:
-            self.alpha_peak_fits[alpha] = {}
-            print(decays[alpha][0])
-            print(self.esc_calib)
-            self.alpha_peak_fits[alpha]['peak_pos'] = decays[alpha][0]['energy'] * self.esc_calib['m'] + self.esc_calib['b']
-            print(self.alpha_peak_fits[alpha]['peak_pos'])
-            self.alpha_peak_fits[alpha]['peak_fit'] = self.fit_peak(peak_pos=int(self.alpha_peak_fits[alpha]['peak_pos']))
-            for i in ['Amplitude','PeakPos','GausW','LorW']:
-                multi_peak_parms.append(self.alpha_peak_fits[alpha]['peak_fit'][i])
-        print("multi_peak_pdf NLL input", multi_peak_parms)
-        resid = lambda p: sum((self.sum_spec - self.fun_multi_peak(p))**2)   
-        fit_res = scipy.optimize.minimize(resid,multi_peak_parms)
-        self.alpha_peaks_fit = {}
-        self.peak_pdfs = {}
-        for i,alpha in enumerate(self.alpha_list):
-            self.alpha_peaks_fit[alpha] = {'Amplitude':fit_res.x[i*4+0], 'PeakPos':fit_res.x[i*4+1], 'GausW':fit_res.x[i*4+2], 'LorW':fit_res.x[i*4+3]}
-            self.peak_pdfs[alpha] = self.fun_gauss_lorentz([fit_res.x[i*4+0],fit_res.x[i*4+1],fit_res.x[i*4+2],fit_res.x[i*4+3]])    
-        print(self.alpha_peaks_fit)
-        #return multi_peak_parms
+
+    
+
+    
 
     
     def roi_count(self,chn_start,chn_stop):
@@ -371,6 +489,15 @@ class esc_run:
             plt.gcf().autofmt_xdate()
             plt.show()
 
+
+class fit_chain:
+    """
+    This class takes alpha-counts vs time, and determines the best initial values for the Bateman equations
+    """
+    def __init__(self, alpha_counts, verbose=False):
+        if verbose == True:
+            print("Setting Verbose = True")
+            self.verbose = True
 
     def initial_conditions_estimate_U(self):
         """
@@ -1336,6 +1463,7 @@ class readchn:
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            CONSTANTS
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
+ln2 = numpy.log(2)
 # Time units - seconds is SI unit
 _s = 1.
 _a = 365.25*24.*60.*60.
@@ -1352,7 +1480,7 @@ _KeV = 1.e-3
 
 # Use 'energy'=None for isotopes that cannot be detected by the alpha detector assuming they
 #  are located on the sample.
-decays = {
+decay_data = {
   # Uranium Series
   "U238":[
     {'BR':1.,'type':'alpha','energy':None,'T12':4.468e9*_a,'daughter':"Th234"}
