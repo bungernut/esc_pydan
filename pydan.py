@@ -322,7 +322,7 @@ class fit_peaks:
         return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3)
 
     def residual(self, parms, data):
-        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<10,1,0)
+        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0)
         return self.lmfit_multi_peak_fun(parms) - data
     
     def lmfit_peaks(self):
@@ -331,6 +331,7 @@ class fit_peaks:
         This is done with linear_energy_fit_multipoint(), then probably run multi_peak_fit() and 
         then redo the linear_energy_fit_multipoint() with the fit peaks.
         TODO: Add floating energy scale eventually and ways to toggle various parts of the fit
+        TODO: FIX hardcoded Po212 ROI
         """
         p = lmfit.Parameters()
         # Energy Calibration Parameters
@@ -351,80 +352,162 @@ class fit_peaks:
             else:
                 p.add(alpha, value=0.0, vary=False)
         # Special case for Po212, which we will set it's N by ROI method
-        p.add("NPo212", value=sum(self.sum_spec[490:590]), vary=False)
+        p.add("NPo212", value=sum(self.sum_spec[490:590]), vary=False) 
         self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
         print(self.lmfit_out)
+    
+    def plot_lmfit_pdfs(self):
+        x = self.channel_energy
+        GausW = self.lmfit_out.params["GausW"]
+        LornW = self.lmfit_out.params["LornW"]
+        Po210_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo210"], 
+                        decay_data["Po210"][0]['energy'], GausW, LornW)
+        Po214_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo214"], 
+                        decay_data["Po214"][0]['energy'], GausW, LornW)
+        Po216_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo216"], 
+                        decay_data["Po216"][0]['energy'], GausW, LornW)
+        Po218_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo218"], 
+                        decay_data["Po218"][0]['energy'], GausW, LornW)
+        # Po212_pdf = gaus_lornz(x, self.lmfit_out.params["NPo212"]*decays["Po212"][1], 
+        #                     decays["Po212"][0], out.params["GausW"], out.params["LornW"])
+        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        NPo212 = self.lmfit_out.params["NPo212"]
+        ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
+        ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
+        ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
+        Bi2121_pdf = self.fun_gaus_lornz(x, ABi212_1, 
+                        decay_data["Bi212"][1]['energy'], GausW, LornW)
+        Bi2122_pdf = self.fun_gaus_lornz(x, ABi212_2, 
+                        decay_data["Bi212"][2]['energy'], GausW, LornW)
+        Bi2123_pdf = self.fun_gaus_lornz(x, ABi212_3, 
+                        decay_data["Bi212"][3]['energy'], GausW, LornW)
+        sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po214_pdf+Bi2121_pdf+Bi2122_pdf+Bi2123_pdf
         
+        plt.figure(figsize=(10,5))
+        plt.plot(x, self.sum_spec,"k.",label='data')
+        plt.plot(x, sum_pdf,'b',alpha=0.3,label="sum fit")
+        plt.plot(x, Po218_pdf, label='Po218=%.1f'%numpy.sum(Po218_pdf))
+        plt.plot(x, Po216_pdf, label='Po216=%.1f'%numpy.sum(Po216_pdf))
+        plt.plot(x, Po214_pdf, label='Po214=%.1f'%numpy.sum(Po214_pdf))
+        #plt.plot(x, Po212_pdf, label='Po212=%.1f'%numpy.sum(Po212_pdf))
+        plt.plot(x, Bi2121_pdf, label='Bi2121=%.1f'%numpy.sum(Bi2121_pdf))
+        plt.plot(x, Bi2122_pdf, label='Bi2122=%.1f'%numpy.sum(Bi2122_pdf))
+        plt.plot(x, Bi2123_pdf, label='Bi2123=%.1f'%numpy.sum(Bi2123_pdf))
+        plt.annotate("Po212 ROI\nN=%d"%(NPo212),xy=(9,10))
+        plt.xlim(5.5,9.5)
+        plt.ylim(0,40)
+        plt.legend()
+        
+        plt.figure(figsize=(10,5))
+        plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
+        plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
+        #plt.plot(x, Po210_pdf,"r",label="Po210")
+        plt.plot(x, Po218_pdf,"r",label="Po218")
+        plt.plot(x, Bi2121_pdf,"g",label="Bi212_1")
+        plt.plot(x, Bi2122_pdf,"orange",label="Bi212_2")
+        plt.plot(x, Bi2123_pdf,"m",label="Bi212_3")
+        plt.legend()
+        plt.xlim(5.6,6.3)
+        plt.ylim(-0.5,1.1*max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)))
+        plt.title("Po218 and Bi212 alpha peaks fit")
 
 
+        Po212_mask = numpy.where(x>8,1,0)*numpy.where(x<10,1,0)
+        Po218_mask = Po218_pdf/sum_pdf
+        Po214_mask = Po214_pdf/sum_pdf
+        Po216_mask = Po216_pdf/sum_pdf
+        Po210_mask = Po210_pdf/sum_pdf*numpy.where(x<4,0,1)
+        Bi2121_mask = Bi2121_pdf/sum_pdf
+        Bi2122_mask = Bi2122_pdf/sum_pdf
+        Bi2123_mask = Bi2123_pdf/sum_pdf
+        Po210_mask[Po210_pdf/max(Po210_pdf)<0.005] = 0
+        Po214_mask[Po214_pdf/max(Po214_pdf)<0.005] = 0
+        Po216_mask[Po216_pdf/max(Po214_pdf)<0.005] = 0
+        Po218_mask[Po218_pdf/max(Po218_pdf)<0.005] = 0
+        Bi2121_mask[Bi2121_pdf/max(Bi2121_pdf)<0.005]=0
+        Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<0.005]=0
+        Bi2123_mask[Bi2123_pdf/max(Bi2123_pdf)<0.005]=0
+        plt.figure(figsize=(10,7))
+        plt.plot(x, self.sum_spec/max(self.sum_spec),"k.",alpha=0.5,label="Data")
+        plt.plot(x,sum_pdf/max(sum_pdf),'k',label="SUM")
+        plt.plot(x,Po214_mask,label='Po214')
+        plt.plot(x,Po216_mask,label='Po216')
+        plt.plot(x,Po218_mask,label="Po218")
+        plt.plot(x,Bi2121_mask,label="Bi212_1")
+        plt.plot(x,Bi2122_mask,label="Bi212_2")
+        plt.plot(x,Bi2123_mask,label="Bi212_3")
+        plt.plot(x,Po212_mask,label='Po212')
+        plt.plot(x,Po210_mask,label='Po210')
+        plt.xlim(4.5,9.3)
+        plt.legend()
 
-    def fun_multi_peak(self,p):
-        """
-        Returns the model spectrum for N peaks where the parameters for each peak is:
-            A) A list p (len(p)%4=0) where each peak is specified by 4 parameters
-            B) A lmfit.Parameters() class that has the parameters <alpha>_[p0,A0,gw,lw]
-        """
-        X = numpy.arange(0,self.sum_spec.size)
-        Y = numpy.zeros(X.size)
-        # Parameters spelled out in case A)
-        if len(p)%4 != 0: 
-            raise ValueError('The number of parameters passed to multi_peak_spec was wrong')
-        #print p
-        for i in range(len(p)//4):
-            #print i
-            Y += self.fun_gaus_lornz(p[i*4:i*4+4])
-        return Y
+    # def fun_multi_peak(self,p):
+    #     """
+    #     Returns the model spectrum for N peaks where the parameters for each peak is:
+    #         A) A list p (len(p)%4=0) where each peak is specified by 4 parameters
+    #         B) A lmfit.Parameters() class that has the parameters <alpha>_[p0,A0,gw,lw]
+    #     """
+    #     X = numpy.arange(0,self.sum_spec.size)
+    #     Y = numpy.zeros(X.size)
+    #     # Parameters spelled out in case A)
+    #     if len(p)%4 != 0: 
+    #         raise ValueError('The number of parameters passed to multi_peak_spec was wrong')
+    #     #print p
+    #     for i in range(len(p)//4):
+    #         #print i
+    #         Y += self.fun_gaus_lornz(p[i*4:i*4+4])
+    #     return Y
         
     
-    def fun_multi_peak_nll(self,p):
-        """
-        Returns NLL of multi spec shape vs data:
-          NLL = self.multi_peak_spec(p) - data * numpy.log(self.multi_peak_spec(p)) 
-        """
-        return self.fun_multi_peak(p) - self.sum_spec * numpy.log(self.fun_multi_peak(p))
+    # def fun_multi_peak_nll(self,p):
+    #     """
+    #     Returns NLL of multi spec shape vs data:
+    #       NLL = self.multi_peak_spec(p) - data * numpy.log(self.multi_peak_spec(p)) 
+    #     """
+    #     return self.fun_multi_peak(p) - self.sum_spec * numpy.log(self.fun_multi_peak(p))
 
 
-    def fit_peak(self,peak_pos):
-        """
-        Takes the sum_spec and trys to determine the peak widths (sigma) based on
-        value of the half height width. Returns (Laurentz_sigma, Gauss_sigma)
-        The relation for sigma to FWHM is:
-        Lorentz_FWHM = sigma
-        Gauss_FWHM   = 2.355*sigma
-        """
-        peak_height = self.sum_spec[peak_pos]
-        gauss_width, lorentz_width = None, None
-        for x in range(40):
-            if peak_pos-x < 0: 
-                break
-            if self.sum_spec[peak_pos-x] < peak_height/2.:
-                lorentz_width = float((x-0.5)*2.0)
-                break
-        for x in range(40):
-            if peak_pos+x > self.nchan:
-                break
-            if self.sum_spec[peak_pos+x] < peak_height/2.:
-                gauss_width = (x-0.5)*2.0/2.355
-                break
-        if None in (gauss_width,lorentz_width):
-            print("guess_sigmas failed to find the peak width! Too close to the edge?")
-        if self.verbose and None not in (gauss_width,lorentz_width):
-            print("guess_sigmas:")
-            print("Lorentz_width=%s, Gauss_width=%s"%(lorentz_width, gauss_width))
-        resid = lambda p: sum((self.sum_spec[peak_pos-40:peak_pos+20] - self.fun_gaus_lornz(p)[peak_pos-40:peak_pos+20])**2)    
-        initial_p = [self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width]    
-        fit_res = scipy.optimize.minimize(resid,initial_p)
-        if self.verbose:
-            print("guess_sigmas results:")
-            print("Initial guess = [%d,%d,%.2f,%.2f]"%(self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width))
-            print("Fit result = [%d,%d,%.2f,%.2f]"%(fit_res.x[0],fit_res.x[1],fit_res.x[2],fit_res.x[3]))
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.sum_spec[peak_pos-40:peak_pos+20],'k',label="Sum Spec")
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gaus_lornz(initial_p)[peak_pos-40:peak_pos+20],'r', label="Initial Parms")
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gaus_lornz(fit_res.x)[peak_pos-40:peak_pos+20],'b.', label="Final Fit")
-            plt.legend()
-            plt.show()
-        fit_dict = {'Amplitude':fit_res.x[0], 'PeakPos':fit_res.x[1], 'GausW':fit_res.x[2], 'LorW':fit_res.x[3]}
-        return fit_dict
+    # def fit_peak(self,peak_pos):
+    #     """
+    #     Takes the sum_spec and trys to determine the peak widths (sigma) based on
+    #     value of the half height width. Returns (Laurentz_sigma, Gauss_sigma)
+    #     The relation for sigma to FWHM is:
+    #     Lorentz_FWHM = sigma
+    #     Gauss_FWHM   = 2.355*sigma
+    #     """
+    #     peak_height = self.sum_spec[peak_pos]
+    #     gauss_width, lorentz_width = None, None
+    #     for x in range(40):
+    #         if peak_pos-x < 0: 
+    #             break
+    #         if self.sum_spec[peak_pos-x] < peak_height/2.:
+    #             lorentz_width = float((x-0.5)*2.0)
+    #             break
+    #     for x in range(40):
+    #         if peak_pos+x > self.nchan:
+    #             break
+    #         if self.sum_spec[peak_pos+x] < peak_height/2.:
+    #             gauss_width = (x-0.5)*2.0/2.355
+    #             break
+    #     if None in (gauss_width,lorentz_width):
+    #         print("guess_sigmas failed to find the peak width! Too close to the edge?")
+    #     if self.verbose and None not in (gauss_width,lorentz_width):
+    #         print("guess_sigmas:")
+    #         print("Lorentz_width=%s, Gauss_width=%s"%(lorentz_width, gauss_width))
+    #     resid = lambda p: sum((self.sum_spec[peak_pos-40:peak_pos+20] - self.fun_gaus_lornz(p)[peak_pos-40:peak_pos+20])**2)    
+    #     initial_p = [self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width]    
+    #     fit_res = scipy.optimize.minimize(resid,initial_p)
+    #     if self.verbose:
+    #         print("guess_sigmas results:")
+    #         print("Initial guess = [%d,%d,%.2f,%.2f]"%(self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width))
+    #         print("Fit result = [%d,%d,%.2f,%.2f]"%(fit_res.x[0],fit_res.x[1],fit_res.x[2],fit_res.x[3]))
+    #         plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.sum_spec[peak_pos-40:peak_pos+20],'k',label="Sum Spec")
+    #         plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gaus_lornz(initial_p)[peak_pos-40:peak_pos+20],'r', label="Initial Parms")
+    #         plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gaus_lornz(fit_res.x)[peak_pos-40:peak_pos+20],'b.', label="Final Fit")
+    #         plt.legend()
+    #         plt.show()
+    #     fit_dict = {'Amplitude':fit_res.x[0], 'PeakPos':fit_res.x[1], 'GausW':fit_res.x[2], 'LorW':fit_res.x[3]}
+    #     return fit_dict
 
 
 
