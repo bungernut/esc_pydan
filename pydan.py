@@ -149,7 +149,7 @@ class fit_peaks:
     the output needs to be fitte
     """
     def __init__(self, rundata, verbose=False): 
-        import lmfit #import minimize, Parameters
+        #lmfit = __import__('lmfit') #import minimize, Parameters
         self.verbose=False
         if verbose == True:
             print("Setting Verbose = True")
@@ -366,7 +366,8 @@ class fit_peaks:
         Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<0.005]=0
         Bi2123_mask[Bi2123_pdf/max(Bi2123_pdf)<0.005]=0
         self.alpha_mask = {"Po210":Po210_mask, "Po214":Po214_mask, "Po216":Po216_mask, "Po218":Po218_mask, 
-                           "Po212":Po212_mask, "Bi2121":Bi2121_mask, "Bi2122":Bi2122_mask, "Bi2123":Bi2123_mask}
+                           "Po212":Po212_mask, "Bi2121":Bi2121_mask, "Bi2122":Bi2122_mask, "Bi2123":Bi2123_mask,
+                           "All212":Po212_mask+Bi2121_mask+Bi2122_mask+Bi2123_mask}
         
         if(verbose==True or self.verbose==True):
             plt.figure(figsize=(10,5))
@@ -424,15 +425,21 @@ class fit_peaks:
         """
         self.alpha_counts = {}
         self.alpha_cph = {}
+        self.alpha_cps = {}
         
         for alpha in self.alpha_list:
+            if alpha == "Po212":
+                pdf = self.alpha_mask["All212"]
+            else:
+                pdf = self.alpha_mask[alpha]
             for i in numpy.arange(0,self.inum):
                 if i==0: 
                     self.alpha_counts[alpha] = numpy.zeros(self.inum)
                     self.alpha_cph[alpha] = numpy.zeros(self.inum)
-                self.alpha_counts[alpha][i] = numpy.sum(self.alpha_mask[alpha] * self.idata[i])
-                self.alpha_cph[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] *3600.0 #sec/day
-
+                    self.alpha_cps[alpha] = numpy.zeros(self.inum)
+                self.alpha_counts[alpha][i] = numpy.sum(pdf * self.idata[i])
+                self.alpha_cph[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] *3600.0
+                self.alpha_cps[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] 
     
     def roi_count(self,chn_start,chn_stop):
         """
@@ -449,10 +456,79 @@ class fit_chain:
     """
     This class takes alpha-counts vs time, and determines the best initial values for the Bateman equations
     """
-    def __init__(self, alpha_counts, verbose=False):
-        if verbose == True:
-            print("Setting Verbose = True")
-            self.verbose = True
+    def __init__(self, peak_fits, verbose=False):
+        self.verbose = verbose
+        # if verbose == True:
+        #     print("Setting Verbose = True")
+        #     self.verbose = True
+        #     self.data = peak_fits.data
+        self.idata = peak_fits.idata
+        self.livetime = peak_fits.livetime
+        self.ilivetime = peak_fits.ilivetime
+        self.realtime = peak_fits.realtime
+        self.irealtime = peak_fits.irealtime
+        self.elapsed_time_sec = peak_fits.elapsed_time_sec
+        self.istarttime = peak_fits.istarttime
+        self.iendtime = peak_fits.iendtime
+        self.imidtime = peak_fits.imidtime
+        self.nchan = peak_fits.nchan
+        self.inum = peak_fits.inum
+        self.sum_spec = peak_fits.sum_spec
+        self.alpha_list = peak_fits.alpha_list
+        self.esc_calib = peak_fits.esc_calib
+        self.alpha_mask = peak_fits.alpha_mask
+        self.alpha_pdf = peak_fits.alpha_pdf
+        self.alpha_counts = peak_fits.alpha_counts
+        self.alpha_cph = peak_fits.alpha_cph
+        self.alpha_cps = peak_fits.alpha_cps
+        # Run these methods to get the decay chain constants
+        self.get_decay_chains()
+        self.get_U_chain_matrix()
+        self.get_Th_chain_matrix()
+
+    def initial_conditions_input(self, N0_vec_U, N0_vec_Th=None):
+        """
+        N0_vec_U = numpy.array([1e7,0,0,0,0,0]) # Ra226, Rn222, Po218, Pb214, Bi214, Po214
+        N0_vec_Th = numpy.array([1e4,10,0,0,0,0,0]) # Th228, Ra224, Rn220, Po216, Pb212, Bi212+Po212, Pb208
+        """
+        t = [(self.imidtime[i]-self.imidtime[0]).total_seconds() for i in range(self.inum)]
+        Nt_U = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
+                            self.U_chain_evector, numpy.diag(numpy.exp(self.U_chain_evalue*t))), 
+                            numpy.linalg.inv(self.U_chain_evector)),
+                            n0)
+        N_U = numpy.array([Nt_U(i,N0_vec_U) for i in t])
+        A_U = numpy.dot(N_U,numpy.flip(numpy.diag(-self.U_chain_evalue)))
+        if N0_vec_Th != None:
+            Nt_Th = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
+                                self.Th_chain_evector, numpy.diag(numpy.exp(self.Th_chain_evalue*t))), 
+                                numpy.linalg.inv(self.Th_chain_evector)),
+                                n0)   
+            N_Th = numpy.array([Nt_Th(i,N0_vec_Th) for i in t])
+            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-A.Th_chain_evalue)))
+        
+        plt.subplots(2,2,figsize=(10,8))
+        plt.subplot(2,2,1)
+        plt.plot(t,self.alpha_cps['Po218'],'.')
+        plt.plot(t,A_U[:,2],label='Po218')
+        plt.title('Po218')
+        plt.ylabel('Activity (cps)')
+        plt.subplot(2,2,2)
+        plt.plot(t,self.alpha_cps['Po214'],'.')
+        plt.plot(t,A_U[:,5],label='Po214')
+        plt.title('Po214')
+        plt.subplot(2,2,3)
+        plt.plot(t,self.alpha_cps['Po216'],'.')
+        if N0_vec_Th != None: plt.plot(t,A_Th[:,3],label='Po216')
+        plt.title('Po216')
+        plt.ylabel('Activity (cps)')
+        plt.xlabel('Interval')
+        plt.subplot(2,2,4)
+        plt.plot(t,self.alpha_cps['Po212'],'.')
+        if N0_vec_Th != None: plt.plot(t,A_Th[:,5]*4.0,label='Bo212')
+        plt.title('Po212+Bi212')
+        plt.xlabel('Interval')
+        plt.tight_layout()
+
 
     def initial_conditions_estimate_U(self):
         """
@@ -460,13 +536,9 @@ class fit_chain:
         Alpha counting needs to be performed before this step!
         This uses a guess of count_eff_U to relate data to the number of actual atoms in the system.
         """
-        try:
-            self.decay_chain_U
-        except:
-            self.get_decay_chains()
         # Fit a naive function of exponential decay and exponential growth p1*exp(-lt)+p2(1-exp(-lt))
-        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decays['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decays['Rn222'][0]['T12']))
-        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cpd['Po218'])
+        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']))
+        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cph['Po218'])
         # Orginize the return into an array of inital values
         N0 = numpy.zeros(len(self.decay_chain_U))
         for i,alpha in enumerate(self.decay_chain_U):
@@ -529,20 +601,20 @@ class fit_chain:
         # Uranium chain:
         chain_start = 'Ra226'
         chain_end   = 'Po214'
-        U_chain = [decays[chain_start][0]]
+        U_chain = [decay_data[chain_start][0]]
         U_chain[-1]['decay'] = chain_start
         while True:
-            U_chain.append(decays[U_chain[-1]['daughter']][0])
+            U_chain.append(decay_data[U_chain[-1]['daughter']][0])
             U_chain[-1]['decay'] = U_chain[-2]['daughter']
             if U_chain[-1]['decay'] == chain_end:
                 break
         # Thorium chain:
         chain_start = 'Th228'
         chain_end   = 'Po212'
-        Th_chain = [decays[chain_start][0]]
+        Th_chain = [decay_data[chain_start][0]]
         Th_chain[-1]['decay'] = chain_start
         while True:
-            Th_chain.append(decays[Th_chain[-1]['daughter']][0])
+            Th_chain.append(decay_data[Th_chain[-1]['daughter']][0])
             Th_chain[-1]['decay'] = Th_chain[-2]['daughter']
             if Th_chain[-1]['decay'] == chain_end:
                 break
