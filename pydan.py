@@ -174,8 +174,13 @@ class fit_peaks:
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
         Finds peaks in sum_spec with the SciPy (version >0.11) builtin find_peaks_cwt() function. 
+        USEAGE: initial_find_peaks(min_width=1, max_width=55, threshold=0.05)
+        RESULT: prints channels of peaks found, useful if a plot of the sum_spec is available to assign
+                alphas to these peaks.
+                e.g. `initial_find_peaks: [317, 361, 464, 532]`
         This has an input parameter which should be tuned for the data, at WIPP use ~90
         threshold = fraction of max height to count, removes really small found peaks
+        Use linear_energy_fit_multipeak([317,464,532],['Po210','Po214','Po212']) to assign a calibration
         """
         #Find biggest peaks in the range (trivial peaks)
         peaks = scipy.signal.find_peaks_cwt(self.sum_spec,numpy.arange(min_width,max_width))
@@ -192,7 +197,7 @@ class fit_peaks:
         """
         Allowes the user to input peak positions and corresponding alphas
         to create a calibration for the detector.
-        linear_energy_fit(peak_list=[], alpha_list=[])
+        USEAGE: linear_energy_fit(peak_list=[], alpha_list=[])
         alpha_list is subset of ['Po210','Po214','Po218','Po216','Po212']
         """
         alpha_energy = []
@@ -297,6 +302,17 @@ class fit_peaks:
         print(self.lmfit_out)
     
     def make_lmfit_pdfs(self, verbose=False):
+        """
+        Makes PDFs of each alpha peak by fitting them to a gaus_lorenz model.
+        Requires a rough energy calibration be done, i.e.
+        self.esc_calib = {'m':parms[0],'b':parms[1]} be populated. This can be set or,
+        use linear_energy_fit_multipeak() is one method to perform the calubration.
+        USEAGE: make_lmfit_pdfs(verbose=False)
+                if verbose==True, three plots are produced showing
+                all-peaks Po218-Po212, Po218+Bi212 fits, and the PDF-masks
+        RESULT: alpha_mask = {} and alpha_pdf = {} are available to count alphas in idata
+        run next: compute_alpha_counts() to generate alpha counts
+        """
         x = self.channel_energy
         GausW = self.lmfit_out.params["GausW"]
         LornW = self.lmfit_out.params["LornW"]
@@ -398,7 +414,14 @@ class fit_peaks:
 
 
     def compute_alpha_counts(self):
-        """Get number of counts for each of the peaks for each time spectra"""
+        """
+        Get number of counts for each of the peaks for each time spectra.
+        This uses the alpha-probability-densitiy-functions computed by the 
+        make_lmfit_pdfs() method. 
+        Alpha counts are then produced by multipling idata with each PDF.
+        USEAGE: compute_alpha_counts()
+        RESULT: alpha_counts{} and alpha_cph{} are populated per alpha in alpha_list
+        """
         self.alpha_counts = {}
         self.alpha_cph = {}
         
@@ -413,11 +436,13 @@ class fit_peaks:
     
     def roi_count(self,chn_start,chn_stop):
         """
-        I produce a list of the counts in each spectrum of the esc_run between two channels
+        I produce a list of the counts in each spectrum of the esc_run between two channels (inclusive).
+        USEAGE: roi_counts(chanel_start, channel_stop)
+        Functionally: [counts.append(numpy.sum(spec[chn_start:chn_stop+1])) for spec in idata]
         """
         counts = []
-        for ispec, spec in enumerate(self.idata):
-            counts.append(numpy.sum(spec[chn_start:chn_stop]))
+        for spec in self.idata:
+            counts.append(numpy.sum(spec[chn_start:chn_stop+1]))
         return counts
 
 class fit_chain:
