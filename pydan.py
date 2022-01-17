@@ -504,7 +504,7 @@ class fit_chain:
                                 numpy.linalg.inv(self.Th_chain_evector)),
                                 n0)   
             N_Th = numpy.array([Nt_Th(i,N0_vec_Th) for i in t])
-            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-A.Th_chain_evalue)))
+            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-self.Th_chain_evalue)))
         
         plt.subplots(2,2,figsize=(10,8))
         plt.subplot(2,2,1)
