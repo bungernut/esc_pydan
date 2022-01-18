@@ -823,6 +823,161 @@ class fit_chain:
         #print chi2_tot
         return chi2_test
 
+class sim_esc:
+    """
+    Creates simulated data for an ESC run
+
+    pydan.eim_esc(N0_U = [1e7,0], N0_Th=[1e4,10,0], eff_drift = 0.80, dt=3600, inum=350, livetime_var = True, 
+                 N0Po210=1e6, nchan=1024, esc_cal=[61.234, -10.123], t0 = datetime.datetime(2021,9,10,11,12,13)
+    Initial conditions:
+    N0_U = [Ra226, Rn222]
+    N0_Th = [Th228, Ra224, Rn220]
+    eff_drift = drift efficiency for ions
+    dt = interval times per spectrum
+    inum = number of intervals
+    livetime_var = toggle if livetimes should be slightly random
+    N0Po210 = diode Po210 accumulation
+    nchan = number of channels in a spectra
+    esc_cal = used to determine the energy of a channel in MeV
+    t0 = calendar time for the simulated events
+
+    """
+    def __init__(self, N0_U = [1e7,0], N0_Th=[1e4,10,0], eff_drift = 0.80, dt=3600, inum=350, livetime_var = True, 
+                 N0Po210=1e6, nchan=1024, esc_cal=[61.234, -10.123], t0 = datetime.datetime(2021,9,10,11,12,13)):
+        self.inum = inum
+        self.N0_U = N0_U
+        self.N0_Th = N0_Th
+        self.N0Po210 = int(N0Po210)
+        self.eff_drift = eff_drift
+        self.dt = dt
+        self.nchan = nchan
+        self.esc_cal = esc_cal
+        self.chn_ene = numpy.arange(0,nchan)*esc_cal[0] + esc_cal[1]
+        self.idata = numpy.zeros((inum, nchan))
+        self.ilivetime = numpy.ones(inum)*dt - livetime_var*numpy.abs(numpy.random.normal(0,1,inum))
+        self.irealtime = numpy.ones(inum)*dt
+        self.realtime = (numpy.arange(inum)+1)*dt
+        # self.livetime = peak_fits.livetime
+        # self.ilivetime = peak_fits.ilivetime
+        # self.realtime = peak_fits.realtime
+        # self.irealtime = peak_fits.irealtime
+        # self.elapsed_time_sec = peak_fits.elapsed_time_sec
+        # self.istarttime = peak_fits.istarttime
+        # self.iendtime = peak_fits.iendtime
+        # self.imidtime = peak_fits.imidtime
+        # self.nchan = peak_fits.nchan
+        # self.inum = peak_fits.inum
+        # self.sum_spec = peak_fits.sum_spec
+        # self.alpha_list = peak_fits.alpha_list
+        # self.esc_calib = peak_fits.esc_calib
+        # self.alpha_mask = peak_fits.alpha_mask
+        # self.alpha_pdf = peak_fits.alpha_pdf
+        # self.alpha_counts = peak_fits.alpha_counts
+        # self.alpha_cph = peak_fits.alpha_cph
+        # self.alpha_cps = peak_fits.alpha_cps
+
+    def approx_binomial(self, n, p, size=None):
+        gaussian = numpy.random.normal(n*p, numpy.sqrt(n*p*(1-p)), size=size)
+        # Add the continuity correction to sample at the midpoint of each integral bin.
+        gaussian += 0.5
+        if size is not None:
+            binomial = gaussian.astype(numpy.int64)
+        else:
+            # scalar
+            binomial = int(gaussian)
+        return binomial
+
+    def build_spectra(self,f=60):
+        """
+        f is a reduction factor for interval time dt.
+        nominal value of 60 means a simulation is run once a min for a 1 hour dt. 
+        """
+        ed = self.eff_drift
+        mca = numpy.zeros((self.inum,self.nchan))
+        N0_U = numpy.array([self.N0_U[0], self.N0_U[1], 0,0,0,0, self.N0Po210], dtype=numpy.int64)
+        self.U_chain = ['Ra226', 'Rn222', 'Po218', 'Pb214', 'Bi214', 'Po214', 'Po210']
+        U_A = numpy.array([
+              ln2/(decay_data['Ra226'][0]['T12']),
+              ln2/(decay_data['Rn222'][0]['T12']),
+              ln2/(decay_data['Po218'][0]['T12']),
+              ln2/(decay_data['Pb214'][0]['T12']),
+              ln2/(decay_data['Bi214'][0]['T12']),
+              ln2/(decay_data['Po214'][0]['T12']),
+              ln2/(decay_data['Po210'][0]['T12'])
+              ])
+        N0_Th = numpy.array([self.N0_Th[0], self.N0_Th[1], self.N0_Th[2], 0,0,0], dtype=numpy.int64)  
+        self.Th_chain = ['Th228', 'Ra224', 'Rn220', 'Po216', 'Pb212', 'Bi212']
+        Th_A = numpy.array([
+               ln2/(decay_data['Th228'][0]['T12']),
+               ln2/(decay_data['Ra224'][0]['T12']),
+               ln2/(decay_data['Rn220'][0]['T12']),
+               ln2/(decay_data['Po216'][0]['T12']),
+               ln2/(decay_data['Pb212'][0]['T12']),
+               ln2/(decay_data['Bi212'][0]['T12'])
+               ])
+        N_U = numpy.zeros((self.inum,7), dtype=numpy.int64)
+        N_U[0,:] = N0_U
+        iN_U = numpy.zeros((self.inum,7), dtype=numpy.int64)
+        N_Th = numpy.zeros((self.inum,6), dtype=numpy.int64)
+        N_Th[0,:] = N0_Th
+        iN_Th = numpy.zeros((self.inum,6), dtype=numpy.int64)
+        dN_U = numpy.zeros(7, dtype=numpy.int64)
+        dN_Th = numpy.zeros(6, dtype=numpy.int64)
+        for i in range(self.inum):
+            for t in range(int(self.dt/f)):
+                # Uranium
+                dN_U[:] = 0
+                for d in range(7):
+                    if N_U[i,d] > int(1e9):
+                        dN_U[d] = self.approx_binomial(N_U[i,d],min(U_A[d]*f,1))
+                    else:
+                        dN_U[d] = numpy.random.binomial(N_U[i,d],min(U_A[d]*f,1))
+                N_U[i,:] -= dN_U
+                iN_U[i,:] += dN_U
+                dN_U[-1]=0
+                N_U[i,:] += numpy.roll(dN_U,1)
+                # Thorium
+                dN_Th[:] = 0
+                for d in range(6):
+                    if N_Th[i,d] > int(1e9):
+                        dN_Th[d] = self.approx_binomial(N_Th[i,d],min(Th_A[d]*f,1))
+                    else:
+                        dN_Th[d] = numpy.random.binomial(N_Th[i,d],min(Th_A[d]*f,1))
+                N_Th[i,:] -= dN_Th
+                iN_Th[i,:] += dN_Th
+                dN_Th[-1]=0
+                N_Th[i,:] += numpy.roll(dN_Th,1)
+            if(i+1<self.inum):
+                N_U[i+1,:] = N_U[i,:]
+                N_Th[i+1,:] = N_Th[i,:]
+
+        self.Nt_U = N_U
+        self.dNt_U = iN_U
+        self.Nt_Th = N_Th
+        self.dNt_Th = iN_Th
+
+
+    def diode_out(self, alpha_energy):
+        # Diode properties
+        h = 0.56 #um - dead layer thickness
+        dEdX = 0.11  #MeV/um (energy loss per distance traveled in the diode)
+        gauss_sigma = 0.009 # Energy resolution of the detector
+        # Choose a random direction for the alpha particle in spherical coordinates
+        theta = numpy.random.random() 
+        if theta >= 0.5: # does the alpha go into the diode or away from it??
+            return 0
+        phi = numpy.acos(2.*numpy.random.random() - 1.)
+        #The length the track is in the silicone
+        L = alpha_energy/dEdX
+        # the dead layer wont make detectable energy
+        L_dead = h/math.sin(phi)
+        #Energy remaining to deposit in active layer
+        E_dep = (L-L_dead)*dEdX
+        # Smear the energy deposit by gaussian energy resolution
+        E_dep_smear = numpy.random.normal(E_dep,gauss_sigma,1)[0]
+        return int(math.floor((E_dep_smear*self.esc_cal[0]-self.esc_cal[1])))
+                
+
 
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            JUNK
