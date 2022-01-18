@@ -6,31 +6,27 @@ import datetime
 import pickle
 import math
 import scipy
+from scipy.optimize.moduleTNC import minimize
+from scipy.optimize import minimize_scalar
 import scipy.stats
 import scipy.signal
 import scipy.optimize
-import lmfit
-#import pylab
 import matplotlib
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
+import lmfit
 
-ln2 = numpy.log(2)
 
 class esc_run:
     """
     This handles a set of ESC files associeated with an ESC run
     It opens all files associeated with the run if you give it a zip file or directory
     It reads them in and populated this.data and this.idata fields
-    It can try to figure out the spectral peak assignments and determine the energy calibration
-    It can fit the spectral shape of the final spectrum
-    It can determine the number of counts in each peak as a function of time
+    TODO: combine runs, rebin data, add plots?
     """
     def __init__(self,run_path=None, verbose=False):
         self.verbose = False
-        self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
-        self.esc_calib = None
         #parse arguments
         if verbose == True:
             print("Setting Verbose = True")
@@ -45,9 +41,9 @@ class esc_run:
         else:
             print("No run files specified.")
         # Fill out constants derived from decay chains in isotopes table
-        self.get_decay_chains()
-        self.get_U_chain_matrix()
-        self.get_Th_chain_matrix()
+        #self.get_decay_chains()
+        #self.get_U_chain_matrix()
+        #self.get_Th_chain_matrix()
         
 
     def open_runfiles(self, fp):
@@ -93,7 +89,7 @@ class esc_run:
         self.ilivetime = numpy.zeros(self.inum)
         self.realtime = numpy.zeros(self.inum)
         self.irealtime = numpy.zeros(self.inum)
-        self.elapsed_time_sec = numpy.zeros(self.inum) #I guess this will be the time since start to the bin center
+        self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
         self.istarttime = []
         self.iendtime = []
         self.imidtime = []
@@ -144,11 +140,47 @@ class esc_run:
             print(self.header[0].keys())
                
 
+
+class fit_peaks:
+    """
+    It can try to figure out the spectral peak assignments and determine the energy calibration
+    It can fit the spectral shape of the final spectrum
+    It can determine the number of counts in each peak as a function of time
+    the output needs to be fitte
+    """
+    def __init__(self, rundata, verbose=False): 
+        #lmfit = __import__('lmfit') #import minimize, Parameters
+        self.verbose=False
+        if verbose == True:
+            print("Setting Verbose = True")
+            self.verbose = True
+        self.data = rundata.data
+        self.idata = rundata.idata
+        self.livetime = rundata.livetime
+        self.ilivetime = rundata.ilivetime
+        self.realtime = rundata.realtime
+        self.irealtime = rundata.irealtime
+        self.elapsed_time_sec = rundata.elapsed_time_sec
+        self.istarttime = rundata.istarttime
+        self.iendtime = rundata.iendtime
+        self.imidtime = rundata.imidtime
+        self.nchan = rundata.nchan
+        self.inum = rundata.inum
+        self.sum_spec = rundata.sum_spec
+        self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
+        self.esc_calib = None # Holds calibration parameters
+
+
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
         Finds peaks in sum_spec with the SciPy (version >0.11) builtin find_peaks_cwt() function. 
+        USEAGE: initial_find_peaks(min_width=1, max_width=55, threshold=0.05)
+        RESULT: prints channels of peaks found, useful if a plot of the sum_spec is available to assign
+                alphas to these peaks.
+                e.g. `initial_find_peaks: [317, 361, 464, 532]`
         This has an input parameter which should be tuned for the data, at WIPP use ~90
         threshold = fraction of max height to count, removes really small found peaks
+        Use linear_energy_fit_multipeak([317,464,532],['Po210','Po214','Po212']) to assign a calibration
         """
         #Find biggest peaks in the range (trivial peaks)
         peaks = scipy.signal.find_peaks_cwt(self.sum_spec,numpy.arange(min_width,max_width))
@@ -161,112 +193,16 @@ class esc_run:
         return 
 
 
-    def fun_gauss_lorentz(self,p):
-        """
-        Returns y=fn(x) for lorentz<x<gauss function given
-          p[0] = Amplitude
-          p[1] = Peak Center
-          p[2] = Gaussian sigma
-          p[3] = Lorentzian sigma
-        """
-        X = numpy.arange(0,self.sum_spec.size)
-        Y = numpy.zeros(self.sum_spec.size)
-        for i,x in enumerate(X):
-            if x>p[1]:
-                Y[i] = p[0] * math.exp(-0.5*((x-p[1])/p[2])**2.)
-            else:
-                Y[i] = p[0] * (p[3]/2.)**2./((x-p[1])**2.+(p[3]/2.)**2.)
-            if Y[i] < p[0]*3.0e-4: Y[i] = 0
-            if Y[i] < 1.0e-3: Y[i] = 0
-        return Y
-
-
-    def fun_multi_peak(self,p):
-        """
-        Returns the model spectrum for N peaks where the parameters for each peak is:
-            A) A list p (len(p)%4=0) where each peak is specified by 4 parameters
-            B) A lmfit.Parameters() class that has the parameters <alpha>_[p0,A0,gw,lw]
-        """
-        X = numpy.arange(0,self.sum_spec.size)
-        Y = numpy.zeros(X.size)
-        # Parameters spelled out in case A)
-        if len(p)%4 != 0: 
-            raise ValueError('The number of parameters passed to multi_peak_spec was wrong')
-        #print p
-        for i in range(len(p)//4):
-            #print i
-            Y += self.fun_gauss_lorentz(p[i*4:i*4+4])
-        return Y
-        
-    
-    def fun_multi_peak_nll(self,p):
-        """
-        Returns NLL of multi spec shape vs data:
-          NLL = self.multi_peak_spec(p) - data * numpy.log(self.multi_peak_spec(p)) 
-        """
-        return self.fun_multi_peak(p) - self.sum_spec * numpy.log(self.fun_multi_peak(p))
-
-
-    def fit_peak(self,peak_pos=None):
-        """
-        Takes the sum_spec and trys to determine the peak widths (sigma) based on
-        value of the half height width. Returns (Laurentz_sigma, Gauss_sigma)
-        The relation for sigma to FWHM is:
-        Lorentz_FWHM = sigma
-        Gauss_FWHM   = 2.355*sigma
-        """
-        if peak_pos == None:
-            # Use the largest peak
-            peak_pos = self.sum_spec.argmax()
-        peak_height = self.sum_spec[peak_pos]
-        gauss_width, lorentz_width = None, None
-        for x in range(40):
-            if peak_pos-x < 0: 
-                break
-            if self.sum_spec[peak_pos-x] < peak_height/2.:
-                lorentz_width = float((x-0.5)*2.0)
-                break
-        for x in range(40):
-            if peak_pos+x > self.nchan:
-                break
-            if self.sum_spec[peak_pos+x] < peak_height/2.:
-                gauss_width = (x-0.5)*2.0/2.355
-                break
-        if None in (gauss_width,lorentz_width):
-            print("guess_sigmas failed to find the peak width! Too close to the edge?")
-        if self.verbose and None not in (gauss_width,lorentz_width):
-            print("guess_sigmas:")
-            print("Lorentz_width=%s, Gauss_width=%s"%(lorentz_width, gauss_width))
-        resid = lambda p: sum((self.sum_spec[peak_pos-40:peak_pos+20] - self.fun_gauss_lorentz(p)[peak_pos-40:peak_pos+20])**2)    
-        initial_p = [self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width]    
-        fit_res = scipy.optimize.minimize(resid,initial_p)
-        if self.verbose:
-            print("guess_sigmas results:")
-            print("Initial guess = [%d,%d,%.2f,%.2f]"%(self.sum_spec[peak_pos],peak_pos,gauss_width,lorentz_width))
-            print("Fit result = [%d,%d,%.2f,%.2f]"%(fit_res.x[0],fit_res.x[1],fit_res.x[2],fit_res.x[3]))
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.sum_spec[peak_pos-40:peak_pos+20],'k',label="Sum Spec")
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gauss_lorentz(initial_p)[peak_pos-40:peak_pos+20],'r', label="Initial Parms")
-            plt.plot(numpy.arange(peak_pos-40,peak_pos+20),self.fun_gauss_lorentz(fit_res.x)[peak_pos-40:peak_pos+20],'b.', label="Final Fit")
-            plt.legend()
-            plt.show()
-        fit_dict = {'Amplitude':fit_res.x[0], 'PeakPos':fit_res.x[1], 'GausW':fit_res.x[2], 'LorW':fit_res.x[3]}
-        return fit_dict
-
-
-    def linear_energy_fit_multipoint(self, peak_list, alpha_list):
+    def linear_energy_fit_multipeak(self, peak_list, alpha_list):
         """
         Allowes the user to input peak positions and corresponding alphas
         to create a calibration for the detector.
-        linear_energy_fit(peak_list=[], alpha_list=[])
-        peaks are intergers
-        alpha_list is subset of ['Zero','Po210','Po214','Po218','Po216','Po212']
+        USEAGE: linear_energy_fit(peak_list=[], alpha_list=[])
+        alpha_list is subset of ['Po210','Po214','Po218','Po216','Po212']
         """
         alpha_energy = []
         for alpha in alpha_list:
-            if alpha == 'Zero':
-                alpha_energy.append(0.0)
-            else:
-                alpha_energy.append(decays[alpha][0]['energy'])
+            alpha_energy.append(decay_data[alpha][0]['energy'])
         alpha_energy.sort()
         peak_list.sort()
         alpha_energy = numpy.array(alpha_energy)
@@ -285,91 +221,313 @@ class esc_run:
         self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
         print(parms, chi2pdf)
         #return parms,chi2pdf
-
-        
-    def multi_peak_fit(self):
-        if len(self.alpha_list)<1: 
-            print("multi_peak_pdf: no alphas in alpha_list to fit to")
-        if self.esc_calib == None:
-            print("multi_peak_pdf: the esc is not calibrated so I can't make a PDF")
-        # Lets send each peak to the guess sigmas function to get intial estimates
-        self.alpha_peak_fits = {}
-        multi_peak_parms = []
-        for alpha in self.alpha_list:
-            self.alpha_peak_fits[alpha] = {}
-            print(decays[alpha][0])
-            print(self.esc_calib)
-            self.alpha_peak_fits[alpha]['peak_pos'] = decays[alpha][0]['energy'] * self.esc_calib['m'] + self.esc_calib['b']
-            print(self.alpha_peak_fits[alpha]['peak_pos'])
-            self.alpha_peak_fits[alpha]['peak_fit'] = self.fit_peak(peak_pos=int(self.alpha_peak_fits[alpha]['peak_pos']))
-            for i in ['Amplitude','PeakPos','GausW','LorW']:
-                multi_peak_parms.append(self.alpha_peak_fits[alpha]['peak_fit'][i])
-        print("multi_peak_pdf NLL input", multi_peak_parms)
-        resid = lambda p: sum((self.sum_spec - self.fun_multi_peak(p))**2)   
-        fit_res = scipy.optimize.minimize(resid,multi_peak_parms)
-        self.alpha_peaks_fit = {}
-        self.peak_pdfs = {}
-        for i,alpha in enumerate(self.alpha_list):
-            self.alpha_peaks_fit[alpha] = {'Amplitude':fit_res.x[i*4+0], 'PeakPos':fit_res.x[i*4+1], 'GausW':fit_res.x[i*4+2], 'LorW':fit_res.x[i*4+3]}
-            self.peak_pdfs[alpha] = self.fun_gauss_lorentz([fit_res.x[i*4+0],fit_res.x[i*4+1],fit_res.x[i*4+2],fit_res.x[i*4+3]])    
-        print(self.alpha_peaks_fit)
-        #return multi_peak_parms
-
     
-    def roi_count(self,chn_start,chn_stop):
-        counts = []
-        for ispec, spec in enumerate(self.idata):
-            counts.append(numpy.sum(spec[chn_start:chn_stop]))
-        return counts
+
+    def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
+        Y = numpy.zeros(self.sum_spec.size)
+        for i,x in enumerate(X):
+            if x>alpha_e:
+                Y[i] = alpha_A * math.exp(-0.5*((x-alpha_e)/gw)**2.)
+            else:
+                Y[i] = alpha_A * (lw/2.)**2./((x-alpha_e)**2.+(lw/2.)**2.)
+            if Y[i] < alpha_A*3.0e-4: Y[i] = 0
+            if Y[i] < 1.0e-3: Y[i] = 0
+        return Y
+
+
+    def lmfit_multi_peak_fun(self, parms):
+        # unpack parameters: extract .value attribute for each parameter
+        parvals = parms.valuesdict()
+        x = (numpy.arange(self.nchan)-parvals["x_b"])/parvals["x_m"]
+        
+        APo210 = parvals['APo210']
+        APo218 = parvals['APo218']
+        APo214 = parvals['APo214']
+        APo216 = parvals['APo216']
+        NPo212 = parvals['NPo212']
+        GausW  = parvals['GausW']
+        LornW  = parvals['LornW']
+
+        yPo210 = self.fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
+        yPo218 = self.fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
+        yPo214 = self.fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
+        yPo216 = self.fun_gaus_lornz(x,APo216,decay_data["Po216"][0]['energy'],GausW,LornW)
+        
+        # This is the integral of a alpha-peak with this resolution and a peak-height of 1
+        # This is used to set the peak heights of the Bi212 peaks from NPo212
+        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
+        ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
+        ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
+
+        yBi212_1 = self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
+        yBi212_2 = self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
+        yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
+        
+        return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3)
+
+    def residual(self, parms, data):
+        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0)
+        return self.lmfit_multi_peak_fun(parms) - data
+    
+    def lmfit_peaks(self):
+        """
+        Need to run multi_peak_fit() first to get initial conditions and also need a ESC calibration
+        This is done with linear_energy_fit_multipoint(), then probably run multi_peak_fit() and 
+        then redo the linear_energy_fit_multipoint() with the fit peaks.
+        TODO: Add floating energy scale eventually and ways to toggle various parts of the fit
+        TODO: FIX hardcoded Po212 ROI
+        """
+        p = lmfit.Parameters()
+        # Energy Calibration Parameters
+        p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
+        p.add("x_b",value=self.esc_calib['b'],vary=True)
+        # ESC Response
+        p.add("GausW",value=0.03,min=0)
+        p.add("LornW",value=0.08,min=0)
+        #parms.add("Po212_bratio",value=Po212_bratio,vary=False)
+        # Alpha Peak Heights
+        for alpha in ['Po210','Po214','Po218','Po216']:
+            if alpha in self.alpha_list:
+                # if alpha in self.alpha_peak_fits.keys():
+                #     p.add(alpha, value=self.alpha_peak_fits[alpha]['peak_fit']['Amplitude'], vary=True, min=0)
+                # else:
+                alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+                p.add("A"+alpha, value=self.sum_spec[int(alpha_chn)], vary=True, min=0)
+            else:
+                p.add(alpha, value=0.0, vary=False)
+        # Special case for Po212, which we will set it's N by ROI method
+        p.add("NPo212", value=sum(self.sum_spec[490:590]), vary=False) 
+        self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
+        print(self.lmfit_out)
+    
+    def make_lmfit_pdfs(self, verbose=False):
+        """
+        Makes PDFs of each alpha peak by fitting them to a gaus_lorenz model.
+        Requires a rough energy calibration be done, i.e.
+        self.esc_calib = {'m':parms[0],'b':parms[1]} be populated. This can be set or,
+        use linear_energy_fit_multipeak() is one method to perform the calubration.
+        USEAGE: make_lmfit_pdfs(verbose=False)
+                if verbose==True, three plots are produced showing
+                all-peaks Po218-Po212, Po218+Bi212 fits, and the PDF-masks
+        RESULT: alpha_mask = {} and alpha_pdf = {} are available to count alphas in idata
+        run next: compute_alpha_counts() to generate alpha counts
+        """
+        x = self.channel_energy
+        GausW = self.lmfit_out.params["GausW"]
+        LornW = self.lmfit_out.params["LornW"]
+        Po210_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo210"], 
+                        decay_data["Po210"][0]['energy'], GausW, LornW)
+        Po214_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo214"], 
+                        decay_data["Po214"][0]['energy'], GausW, LornW)
+        Po216_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo216"], 
+                        decay_data["Po216"][0]['energy'], GausW, LornW)
+        Po218_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo218"], 
+                        decay_data["Po218"][0]['energy'], GausW, LornW)
+        # Po212_pdf = gaus_lornz(x, self.lmfit_out.params["NPo212"]*decays["Po212"][1], 
+        #                     decays["Po212"][0], out.params["GausW"], out.params["LornW"])
+        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        NPo212 = self.lmfit_out.params["NPo212"]
+        ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
+        ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
+        ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
+        Bi2121_pdf = self.fun_gaus_lornz(x, ABi212_1, 
+                        decay_data["Bi212"][1]['energy'], GausW, LornW)
+        Bi2122_pdf = self.fun_gaus_lornz(x, ABi212_2, 
+                        decay_data["Bi212"][2]['energy'], GausW, LornW)
+        Bi2123_pdf = self.fun_gaus_lornz(x, ABi212_3, 
+                        decay_data["Bi212"][3]['energy'], GausW, LornW)
+        sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po214_pdf+Bi2121_pdf+Bi2122_pdf+Bi2123_pdf
+        self.alpha_pdf = {"Po210":Po210_pdf, "Po214":Po214_pdf, "Po216":Po216_pdf, "Po218":Po218_pdf, 
+                          "Bi2121":Bi2121_pdf, "Bi2122":Bi2122_pdf, "Bi2123":Bi2123_pdf}
+        Po212_mask = numpy.where(x>8,1,0)*numpy.where(x<10,1,0) # TODO: Fix Me
+        Po210_mask = numpy.zeros(self.nchan)
+        Po214_mask = numpy.zeros(self.nchan)
+        Po216_mask = numpy.zeros(self.nchan)
+        Po218_mask = numpy.zeros(self.nchan)
+        Bi2121_mask = numpy.zeros(self.nchan)
+        Bi2122_mask = numpy.zeros(self.nchan)
+        Bi2123_mask = numpy.zeros(self.nchan)
+        for i,v in enumerate(sum_pdf):
+            if v == 0:
+                continue
+            Po210_mask[i] = Po210_pdf[i]/v
+            Po214_mask[i] = Po214_pdf[i]/v
+            Po216_mask[i] = Po216_pdf[i]/v
+            Po218_mask[i] = Po218_pdf[i]/v
+            Bi2121_mask[i] = Bi2121_pdf[i]/v
+            Bi2122_mask[i] = Bi2122_pdf[i]/v
+            Bi2123_mask[i] = Bi2123_pdf[i]/v
+        Po210_mask[Po210_pdf/max(Po210_pdf)<0.005] = 0
+        Po214_mask[Po214_pdf/max(Po214_pdf)<0.005] = 0
+        Po216_mask[Po216_pdf/max(Po214_pdf)<0.005] = 0
+        Po218_mask[Po218_pdf/max(Po218_pdf)<0.005] = 0
+        Bi2121_mask[Bi2121_pdf/max(Bi2121_pdf)<0.005]=0
+        Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<0.005]=0
+        Bi2123_mask[Bi2123_pdf/max(Bi2123_pdf)<0.005]=0
+        self.alpha_mask = {"Po210":Po210_mask, "Po214":Po214_mask, "Po216":Po216_mask, "Po218":Po218_mask, 
+                           "Po212":Po212_mask, "Bi2121":Bi2121_mask, "Bi2122":Bi2122_mask, "Bi2123":Bi2123_mask,
+                           "All212":Po212_mask+Bi2121_mask+Bi2122_mask+Bi2123_mask}
+        
+        if(verbose==True or self.verbose==True):
+            plt.figure(figsize=(10,5))
+            plt.plot(x, self.sum_spec,"k.",label='data')
+            plt.plot(x, sum_pdf,'b',alpha=0.3,label="sum fit")
+            plt.plot(x, Po218_pdf, label='Po218=%.1f'%numpy.sum(Po218_pdf))
+            plt.plot(x, Po216_pdf, label='Po216=%.1f'%numpy.sum(Po216_pdf))
+            plt.plot(x, Po214_pdf, label='Po214=%.1f'%numpy.sum(Po214_pdf))
+            #plt.plot(x, Po212_pdf, label='Po212=%.1f'%numpy.sum(Po212_pdf))
+            plt.plot(x, Bi2121_pdf, label='Bi2121=%.1f'%numpy.sum(Bi2121_pdf))
+            plt.plot(x, Bi2122_pdf, label='Bi2122=%.1f'%numpy.sum(Bi2122_pdf))
+            plt.plot(x, Bi2123_pdf, label='Bi2123=%.1f'%numpy.sum(Bi2123_pdf))
+            plt.annotate("Po212 ROI\nN=%d"%(NPo212),xy=(9,10))
+            plt.xlim(5.5,9.5)
+            plt.ylim(0,40)
+            plt.legend()
+            
+            plt.figure(figsize=(10,5))
+            plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
+            plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
+            #plt.plot(x, Po210_pdf,"r",label="Po210")
+            plt.plot(x, Po218_pdf,"r",label="Po218")
+            plt.plot(x, Bi2121_pdf,"g",label="Bi212_1")
+            plt.plot(x, Bi2122_pdf,"orange",label="Bi212_2")
+            plt.plot(x, Bi2123_pdf,"m",label="Bi212_3")
+            plt.legend()
+            plt.xlim(5.6,6.3)
+            plt.ylim(-0.5,1.1*max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)))
+            plt.title("Po218 and Bi212 alpha peaks fit")
+
+            plt.figure(figsize=(10,7))
+            plt.plot(x, self.sum_spec/max(self.sum_spec),"k.",alpha=0.5,label="Data")
+            plt.plot(x,sum_pdf/max(sum_pdf),'k',label="SUM")
+            plt.plot(x,Po214_mask,label='Po214')
+            plt.plot(x,Po216_mask,label='Po216')
+            plt.plot(x,Po218_mask,label="Po218")
+            plt.plot(x,Bi2121_mask,label="Bi212_1")
+            plt.plot(x,Bi2122_mask,label="Bi212_2")
+            plt.plot(x,Bi2123_mask,label="Bi212_3")
+            plt.plot(x,Po212_mask,label='Po212')
+            plt.plot(x,Po210_mask,label='Po210')
+            plt.xlim(4.5,9.3)
+            plt.legend()
+            plt.title("Probability Functions for Alpha Assignment")
 
 
     def compute_alpha_counts(self):
-        """Get number of counts for each of the peaks for each time spectra"""
+        """
+        Get number of counts for each of the peaks for each time spectra.
+        This uses the alpha-probability-densitiy-functions computed by the 
+        make_lmfit_pdfs() method. 
+        Alpha counts are then produced by multipling idata with each PDF.
+        USEAGE: compute_alpha_counts()
+        RESULT: alpha_counts{} and alpha_cph{} are populated per alpha in alpha_list
+        """
         self.alpha_counts = {}
-        self.alpha_cpd = {}
-        print("Computing Alpha Counts")
-        # Start assigning channels to peaks
-        #self.chan_pdf = numpy.zeros((self.sum_spec.size,len(self.alpha_list)))
-        sum_pdfs = numpy.zeros(self.sum_spec.size)
-        for alpha in self.peak_pdfs.keys():
-            sum_pdfs += self.peak_pdfs[alpha]
-            self.alpha_counts[alpha] = numpy.zeros(len(self.idata))
-            self.alpha_cpd[alpha] = numpy.zeros(len(self.idata))
+        self.alpha_cph = {}
+        self.alpha_cps = {}
         
-        for ispec, spec in enumerate(self.idata):
-            for ichan,channel in enumerate(self.sum_spec):
-                if spec[ichan] == 0: continue
-                if sum_pdfs[ichan] == 0: continue   
-                for i,alpha in enumerate(self.peak_pdfs.keys()):
-                    self.alpha_counts[alpha][ispec] += (spec[ichan] * self.peak_pdfs[alpha][ichan]) / sum_pdfs[ichan]
+        for alpha in self.alpha_list:
+            if alpha == "Po212":
+                pdf = self.alpha_mask["All212"]
+            else:
+                pdf = self.alpha_mask[alpha]
+            for i in numpy.arange(0,self.inum):
+                if i==0: 
+                    self.alpha_counts[alpha] = numpy.zeros(self.inum)
+                    self.alpha_cph[alpha] = numpy.zeros(self.inum)
+                    self.alpha_cps[alpha] = numpy.zeros(self.inum)
+                self.alpha_counts[alpha][i] = numpy.sum(pdf * self.idata[i])
+                self.alpha_cph[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] *3600.0
+                self.alpha_cps[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] 
     
-        # Compute count rate in counts per day (CPD)
-        for alpha in self.alpha_counts.keys():
-            for i,counts in enumerate(self.alpha_counts[alpha]):
-                self.alpha_cpd[alpha][i] = self.alpha_counts[alpha][i] / (self.ilivetime[i]/(3600.*24.))
-    
-        if self.verbose:
-            # Make plot of alpha counts vs specta file
-            leg = []
-            for alpha in self.alpha_counts.keys():
-                if alpha == 'Po210': continue
-                print(alpha, ": ", self.alpha_counts[alpha].sum())
-                xerror = numpy.array((numpy.array(self.imidtime) - numpy.array(self.istarttime),
-                                      numpy.array(self.iendtime) - numpy.array(self.imidtime) ))
-                yerror = numpy.zeros((2,self.inum))
-                tmp = scipy.stats.poisson.interval(0.682,self.alpha_counts[alpha])
-                yerror[0,:] = numpy.array(self.alpha_counts[alpha]) - tmp[0]
-                yerror[1,:] = tmp[1] - numpy.array(self.alpha_counts[alpha])
-                
-                plt.errorbar(self.imidtime,self.alpha_counts[alpha],xerr=xerror,yerr=yerror,fmt='o')
-                leg.append(alpha)
-            leg_obj = plt.legend(leg)
-            leg_obj.get_frame().set_alpha(0.5)
-            plt.gca().xaxis.set_major_formatter(dates.DateFormatter("%m/%d %H:%M"))
-            plt.ylabel('Counts')
-            plt.xlabel('Time')
-            plt.gcf().autofmt_xdate()
-            plt.show()
+    def roi_count(self,chn_start,chn_stop):
+        """
+        I produce a list of the counts in each spectrum of the esc_run between two channels (inclusive).
+        USEAGE: roi_counts(chanel_start, channel_stop)
+        Functionally: [counts.append(numpy.sum(spec[chn_start:chn_stop+1])) for spec in idata]
+        """
+        counts = []
+        for spec in self.idata:
+            counts.append(numpy.sum(spec[chn_start:chn_stop+1]))
+        return counts
+
+class fit_chain:
+    """
+    This class takes alpha-counts vs time, and determines the best initial values for the Bateman equations
+    """
+    def __init__(self, peak_fits, verbose=False):
+        self.verbose = verbose
+        # if verbose == True:
+        #     print("Setting Verbose = True")
+        #     self.verbose = True
+        #     self.data = peak_fits.data
+        self.idata = peak_fits.idata
+        self.livetime = peak_fits.livetime
+        self.ilivetime = peak_fits.ilivetime
+        self.realtime = peak_fits.realtime
+        self.irealtime = peak_fits.irealtime
+        self.elapsed_time_sec = peak_fits.elapsed_time_sec
+        self.istarttime = peak_fits.istarttime
+        self.iendtime = peak_fits.iendtime
+        self.imidtime = peak_fits.imidtime
+        self.nchan = peak_fits.nchan
+        self.inum = peak_fits.inum
+        self.sum_spec = peak_fits.sum_spec
+        self.alpha_list = peak_fits.alpha_list
+        self.esc_calib = peak_fits.esc_calib
+        self.alpha_mask = peak_fits.alpha_mask
+        self.alpha_pdf = peak_fits.alpha_pdf
+        self.alpha_counts = peak_fits.alpha_counts
+        self.alpha_cph = peak_fits.alpha_cph
+        self.alpha_cps = peak_fits.alpha_cps
+        # Run these methods to get the decay chain constants
+        self.get_decay_chains()
+        self.get_U_chain_matrix()
+        self.get_Th_chain_matrix()
+
+    def initial_conditions_input(self, N0_vec_U, N0_vec_Th=None):
+        """
+        N0_vec_U = numpy.array([1e7,0,0,0,0,0]) # Ra226, Rn222, Po218, Pb214, Bi214, Po214
+        N0_vec_Th = numpy.array([1e4,10,0,0,0,0,0]) # Th228, Ra224, Rn220, Po216, Pb212, Bi212+Po212, Pb208
+        """
+        t = [(self.imidtime[i]-self.imidtime[0]).total_seconds() for i in range(self.inum)]
+        Nt_U = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
+                            self.U_chain_evector, numpy.diag(numpy.exp(self.U_chain_evalue*t))), 
+                            numpy.linalg.inv(self.U_chain_evector)),
+                            n0)
+        N_U = numpy.array([Nt_U(i,N0_vec_U) for i in t])
+        A_U = numpy.dot(N_U,numpy.flip(numpy.diag(-self.U_chain_evalue)))
+        if N0_vec_Th != None:
+            Nt_Th = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
+                                self.Th_chain_evector, numpy.diag(numpy.exp(self.Th_chain_evalue*t))), 
+                                numpy.linalg.inv(self.Th_chain_evector)),
+                                n0)   
+            N_Th = numpy.array([Nt_Th(i,N0_vec_Th) for i in t])
+            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-self.Th_chain_evalue)))
+        
+        plt.subplots(2,2,figsize=(10,8))
+        plt.subplot(2,2,1)
+        plt.plot(t,self.alpha_cps['Po218'],'.')
+        plt.plot(t,A_U[:,2],label='Po218')
+        plt.title('Po218')
+        plt.ylabel('Activity (cps)')
+        plt.subplot(2,2,2)
+        plt.plot(t,self.alpha_cps['Po214'],'.')
+        plt.plot(t,A_U[:,5],label='Po214')
+        plt.title('Po214')
+        plt.subplot(2,2,3)
+        plt.plot(t,self.alpha_cps['Po216'],'.')
+        if N0_vec_Th != None: plt.plot(t,A_Th[:,3],label='Po216')
+        plt.title('Po216')
+        plt.ylabel('Activity (cps)')
+        plt.xlabel('Interval')
+        plt.subplot(2,2,4)
+        plt.plot(t,self.alpha_cps['Po212'],'.')
+        if N0_vec_Th != None: plt.plot(t,A_Th[:,5]*4.0,label='Bo212')
+        plt.title('Po212+Bi212')
+        plt.xlabel('Interval')
+        plt.tight_layout()
 
 
     def initial_conditions_estimate_U(self):
@@ -378,13 +536,9 @@ class esc_run:
         Alpha counting needs to be performed before this step!
         This uses a guess of count_eff_U to relate data to the number of actual atoms in the system.
         """
-        try:
-            self.decay_chain_U
-        except:
-            self.get_decay_chains()
         # Fit a naive function of exponential decay and exponential growth p1*exp(-lt)+p2(1-exp(-lt))
-        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decays['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decays['Rn222'][0]['T12']))
-        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cpd['Po218'])
+        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']))
+        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cph['Po218'])
         # Orginize the return into an array of inital values
         N0 = numpy.zeros(len(self.decay_chain_U))
         for i,alpha in enumerate(self.decay_chain_U):
@@ -447,20 +601,20 @@ class esc_run:
         # Uranium chain:
         chain_start = 'Ra226'
         chain_end   = 'Po214'
-        U_chain = [decays[chain_start][0]]
+        U_chain = [decay_data[chain_start][0]]
         U_chain[-1]['decay'] = chain_start
         while True:
-            U_chain.append(decays[U_chain[-1]['daughter']][0])
+            U_chain.append(decay_data[U_chain[-1]['daughter']][0])
             U_chain[-1]['decay'] = U_chain[-2]['daughter']
             if U_chain[-1]['decay'] == chain_end:
                 break
         # Thorium chain:
         chain_start = 'Th228'
         chain_end   = 'Po212'
-        Th_chain = [decays[chain_start][0]]
+        Th_chain = [decay_data[chain_start][0]]
         Th_chain[-1]['decay'] = chain_start
         while True:
-            Th_chain.append(decays[Th_chain[-1]['daughter']][0])
+            Th_chain.append(decay_data[Th_chain[-1]['daughter']][0])
             Th_chain[-1]['decay'] = Th_chain[-2]['daughter']
             if Th_chain[-1]['decay'] == chain_end:
                 break
@@ -1336,6 +1490,7 @@ class readchn:
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            CONSTANTS
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
+ln2 = numpy.log(2)
 # Time units - seconds is SI unit
 _s = 1.
 _a = 365.25*24.*60.*60.
@@ -1352,7 +1507,7 @@ _KeV = 1.e-3
 
 # Use 'energy'=None for isotopes that cannot be detected by the alpha detector assuming they
 #  are located on the sample.
-decays = {
+decay_data = {
   # Uranium Series
   "U238":[
     {'BR':1.,'type':'alpha','energy':None,'T12':4.468e9*_a,'daughter':"Th234"}
