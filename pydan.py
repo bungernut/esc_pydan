@@ -1,6 +1,7 @@
 import os
 import sys
 import shutil
+from xml.etree.ElementTree import QName
 import numpy
 import datetime
 import pickle
@@ -32,11 +33,19 @@ class esc_run:
             print("Setting Verbose = True")
             self.verbose = True
         # If a run_path was set at init then just start opening files (why wait)
-        if 'run_path' != None:
+        if type(run_path) == str:
             self.run_path = run_path
             if self.run_path[-1] == '/': self.run_path=self.run_path[:-1]
             self.open_runfiles(fp=self.run_path)
             #use the last spectrum as the sum spectra as a default
+            self.sum_spec = self.data[-1]
+        if type(run_path) == list:
+            self.run_path = run_path
+            # The assumption is a list of run paths that should be appended
+            runs = []
+            for i in range(len(self.run_path)):
+                if self.run_path[i][-1] == '/': self.run_path[i] = self.run_path[i][:-1]
+            self.combine_runs(runs=self.run_path)
             self.sum_spec = self.data[-1]
         else:
             print("No run files specified.")
@@ -44,6 +53,74 @@ class esc_run:
         #self.get_decay_chains()
         #self.get_U_chain_matrix()
         #self.get_Th_chain_matrix()
+    
+    def combine_runs(self,runs):
+        # TODO: if A+B=C. Somhow A.data[-1] is missing and B.idata[-1]
+        # is also missing. 
+        print(runs)
+        self.files = {}
+        for run in runs:
+            print("run",run)
+            # Directory file Extraction
+            if self.verbose: 
+                print("Opening files in dir: %s"%(self.run_path))
+            for f in os.listdir(run):
+                if self.verbose:
+                    print(f)
+                if f.split('.')[-1] in ['chn','CHN','mca','MCA'] or f.split('.')[-1].isdigit():
+                    # mca is from the AmpTek MCAs
+                    # CHN or .000 format is from various ORTEC MCAs
+                    self.files[f] = readchn(file=run +'/'+ f)
+        nchans = []
+        for f in self.files.keys():
+            nchans.append(self.files[f].nchan)
+        # Check all the runs in the series has the same nchan
+        if numpy.unique(nchans).size != 1: 
+            raise UnexpectedShit('The runs dont have the same nchan')
+        self.nchan = nchans[0]
+        self.inum = len(self.files)
+        self.data = numpy.zeros((self.inum,self.nchan))
+        self.idata = numpy.zeros((self.inum,self.nchan))
+        self.livetime = numpy.zeros(self.inum)
+        self.ilivetime = numpy.zeros(self.inum)
+        self.realtime = numpy.zeros(self.inum)
+        self.irealtime = numpy.zeros(self.inum)
+        self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
+        self.istarttime = []
+        self.iendtime = []
+        self.imidtime = []
+        # Get the data for the run files, this sort puts them in order of acquisition (hopefully)!!!
+        for i,k in enumerate(sorted(self.files.keys())):
+            print(i,k)
+            self.livetime[i] = self.files[k].livetime
+            self.realtime[i] = self.files[k].realtime
+            self.istarttime.append(self.files[k].datetime)
+            self.elapsed_time_sec[i] = (self.files[k].datetime - self.istarttime[0]).total_seconds()
+            if i == 0:
+                self.data[0,:] = self.files[k].data
+                self.idata[0,:] = self.files[k].data
+                self.ilivetime[0] = self.files[k].livetime
+                self.irealtime[0] = self.files[k].realtime
+                self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]/2.))
+                self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.irealtime[i]))
+            else:
+                if self.files[k].ftype=="AmpTek":
+                    # AMPTEK data is not cumulitive so have to handle it differently from ORTEC
+                    self.idata[i,:] = self.files[k].data
+                    self.data[i,:] = self.files[k].data + numpy.sum(self.idata,0)
+                    self.ilivetime[i] = self.files[k].livetime
+                    self.irealtime[i] = self.files[k].realtime
+                    self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
+                    self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime/2.))
+                elif self.files[k].ftype=="Ortec":  
+                    # TODO: This has not been tested!
+                    self.data[i,:] = self.files[k].data
+                    self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
+                    self.ilivetime[i] = self.files[k].livetime - self.livetime[i-1]
+                    self.irealtime[i] = self.files[k].realtime - self.realtime[i-1]
+                    # TODO: Check realtime>=livetime
+                    self.iendtime.append(self.files[k].runstartdatetime + datetime.timedelta(seconds=self.realtime[i]))
+                    self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
         
 
     def open_runfiles(self, fp):
