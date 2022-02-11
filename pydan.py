@@ -370,11 +370,12 @@ class fit_peaks:
                 #     p.add(alpha, value=self.alpha_peak_fits[alpha]['peak_fit']['Amplitude'], vary=True, min=0)
                 # else:
                 alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-                p.add("A"+alpha, value=self.sum_spec[int(alpha_chn)], vary=True, min=0)
+                p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
             else:
                 p.add(alpha, value=0.0, vary=False)
         # Special case for Po212, which we will set it's N by ROI method
-        p.add("NPo212", value=sum(self.sum_spec[490:590]), vary=False) 
+        p.add("NPo212", value=sum(self.sum_spec[
+            numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
         self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
         print(self.lmfit_out)
     
@@ -437,7 +438,7 @@ class fit_peaks:
             Bi2123_mask[i] = Bi2123_pdf[i]/v
         Po210_mask[Po210_pdf/max(Po210_pdf)<0.005] = 0
         Po214_mask[Po214_pdf/max(Po214_pdf)<0.005] = 0
-        Po216_mask[Po216_pdf/max(Po214_pdf)<0.005] = 0
+        Po216_mask[Po216_pdf/max(Po216_pdf)<0.005] = 0
         Po218_mask[Po218_pdf/max(Po218_pdf)<0.005] = 0
         Bi2121_mask[Bi2121_pdf/max(Bi2121_pdf)<0.005]=0
         Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<0.005]=0
