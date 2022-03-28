@@ -1835,6 +1835,11 @@ decay_data = {
     ],
   "Po212":[
     {'BR':1.,'type':'alpha','energy':8.785*_MeV,'T12':299.*_ns,'daughter':None}
+    ],
+  # --oo00OOO00oo----oo00OOO00oo----oo00OOO00oo----oo00OOO00oo----oo00OOO00oo----oo00OOO00oo--
+  # Actinum Series
+  "Rn219":[
+      {'BR':1,'type':'alpha','energy':6.946,'T12':3.96+_s,'daughter':"Bi215"}
     ]
 }
   
