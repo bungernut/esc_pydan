@@ -246,6 +246,7 @@ class fit_peaks:
         self.sum_spec = rundata.sum_spec
         self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
         self.esc_calib = None # Holds calibration parameters
+        self.mask_cut = 0.01 #Cutoff for a PDF to result in a count
 
 
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
@@ -381,18 +382,18 @@ class fit_peaks:
                 alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
                 p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
             else:
-                p.add(alpha, value=0.0, vary=False)
+                p.add("A"+alpha, value=0.0, vary=False)
         # Spceial ccase for Bi211 which has 2 peaks with a known BR
         if 'Bi211' in self.alpha_list:
             alpha_chn = decay_data["Bi211"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
         else:
             p.add("NBi211", value=0.0, vary=False)
-        if 'Po215' in self.alpha_list:
-            alpha_chn = decay_data["Po215"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-            p.add("APo215", value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
-        else:
-            p.add("APo215", value=0.0, vary=False)
+        # if 'Po215' in self.alpha_list:
+        #     alpha_chn = decay_data["Po215"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+        #     p.add("APo215", value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
+        # else:
+        #     p.add("APo215", value=0.0, vary=False)
         # Special case for Po212, which we will set it's N by ROI method
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
@@ -480,23 +481,24 @@ class fit_peaks:
             Bi2123_mask[i] = Bi2123_pdf[i]/v
             Bi2111_mask[i] = Bi2111_pdf[i]/v
             Bi2112_mask[i] = Bi2112_pdf[i]/v
-        Po210_mask[Po210_pdf/max(Po210_pdf)<0.005] = 0
-        Po214_mask[Po214_pdf/max(Po214_pdf)<0.005] = 0
-        Po215_mask[Po215_pdf/max(Po215_pdf)<0.005] = 0
-        Po216_mask[Po216_pdf/max(Po216_pdf)<0.005] = 0
-        Po218_mask[Po218_pdf/max(Po218_pdf)<0.005] = 0
-        Bi2121_mask[Bi2121_pdf/max(Bi2121_pdf)<0.005]=0
-        Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<0.005]=0
-        Bi2123_mask[Bi2123_pdf/max(Bi2123_pdf)<0.005]=0
-        Bi2111_mask[Bi2111_pdf/max(Bi2111_pdf)<0.005]=0
-        Bi2112_mask[Bi2112_pdf/max(Bi2112_pdf)<0.005]=0
+        # Cutoff the PDFs where they tail off at the threshold mask_cut
+        Po210_mask[Po210_pdf/max(Po210_pdf)<self.mask_cut] = 0
+        Po214_mask[Po214_pdf/max(Po214_pdf)<self.mask_cut] = 0
+        Po215_mask[Po215_pdf/max(Po215_pdf)<self.mask_cut] = 0
+        Po216_mask[Po216_pdf/max(Po216_pdf)<self.mask_cut] = 0
+        Po218_mask[Po218_pdf/max(Po218_pdf)<self.mask_cut] = 0
+        Bi2121_mask[Bi2121_pdf/max(Bi2121_pdf)<self.mask_cut]=0
+        Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<self.mask_cut]=0
+        Bi2123_mask[Bi2123_pdf/max(Bi2123_pdf)<self.mask_cut]=0
+        Bi2111_mask[Bi2111_pdf/max(Bi2111_pdf)<self.mask_cut]=0
+        Bi2112_mask[Bi2112_pdf/max(Bi2112_pdf)<self.mask_cut]=0
         self.alpha_mask = {"Po210":Po210_mask, "Po214":Po214_mask, "Po215":Po215_mask, "Po216":Po216_mask, "Po218":Po218_mask, 
                            "Po212":Po212_mask, "Bi2121":Bi2121_mask, "Bi2122":Bi2122_mask, "Bi2123":Bi2123_mask,
                            "All212":Po212_mask+Bi2121_mask+Bi2122_mask+Bi2123_mask,
                            "Bi2111":Bi2111_mask,"Bi2112":Bi2112_mask,"All211":Bi2111_mask+Bi2112_mask}
         
         if(verbose==True or self.verbose==True):
-            plt.figure(figsize=(10,5))
+            plt.figure(figsize=(12,5))
             plt.plot(x, self.sum_spec,"k.",label='data')
             plt.plot(x, sum_pdf,'b',alpha=0.3,label="sum fit")
             plt.plot(x, Po218_pdf, label='Po218=%.1f'%numpy.sum(Po218_pdf))
@@ -514,7 +516,7 @@ class fit_peaks:
             plt.ylim(0,40)
             plt.legend()
             
-            plt.figure(figsize=(10,5))
+            plt.figure(figsize=(12,5))
             plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
             plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
             #plt.plot(x, Po210_pdf,"r",label="Po210")
@@ -529,7 +531,7 @@ class fit_peaks:
             plt.title("Po218 and Bi212 alpha peaks fit")
 
             if('Bi211' in self.alpha_list):
-                plt.figure(figsize=(10,5))
+                plt.figure(figsize=(12,5))
                 plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
                 plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
                 #plt.plot(x, Po210_pdf,"r",label="Po210")
@@ -545,7 +547,7 @@ class fit_peaks:
                 plt.ylim(-0.5,1.1*max(max(Bi2111_pdf),max(Bi2112_pdf),max(Po215_pdf)))
                 plt.title("Po218 and Bi212 alpha peaks fit")
 
-            plt.figure(figsize=(10,7))
+            plt.figure(figsize=(12,7))
             plt.plot(x, self.sum_spec/max(self.sum_spec),"k.",alpha=0.5,label="Data")
             plt.plot(x,sum_pdf/max(sum_pdf),'k',label="SUM")
             plt.plot(x,Po214_mask,label='Po214')
@@ -556,6 +558,9 @@ class fit_peaks:
             plt.plot(x,Bi2123_mask,label="Bi212_3")
             plt.plot(x,Po212_mask,label='Po212')
             plt.plot(x,Po210_mask,label='Po210')
+            plt.plot(x,Bi2111_mask,label="Bi211_1")
+            plt.plot(x,Bi2112_mask,label="Bi211_2")
+            plt.plot(x,Po215_mask,label="Po215")
             plt.xlim(4.5,9.3)
             plt.legend()
             plt.title("Probability Functions for Alpha Assignment")
@@ -577,6 +582,8 @@ class fit_peaks:
         for alpha in self.alpha_list:
             if alpha == "Po212":
                 pdf = self.alpha_mask["All212"]
+            elif alpha == 'Bi211':
+                pdf = self.alpha_mask["All211"]
             else:
                 pdf = self.alpha_mask[alpha]
             for i in numpy.arange(0,self.inum):
