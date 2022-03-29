@@ -322,6 +322,8 @@ class fit_peaks:
         APo214 = parvals['APo214']
         APo216 = parvals['APo216']
         NPo212 = parvals['NPo212']
+        NBi211 = parvals['NBi211']
+        APo215 = parvals['APo215']
         GausW  = parvals['GausW']
         LornW  = parvals['LornW']
 
@@ -336,12 +338,19 @@ class fit_peaks:
         ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
         ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
         ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
-
         yBi212_1 = self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
         yBi212_2 = self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
         yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
         
-        return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3)
+        # For the Actinium chain
+
+        yPo215 = self.fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
+        ABi211_1 = NBi211/int_alpha_pdf*decay_data['Bi211'][0]['BR']
+        ABi211_2 = NBi211/int_alpha_pdf*decay_data['Bi211'][1]['BR']
+        yBi211_1 = self.fun_gaus_lornz(x,ABi211_1,decay_data["Bi211"][0]['energy'],GausW,LornW)
+        yBi211_2 = self.fun_gaus_lornz(x,ABi211_2,decay_data["Bi211"][1]['energy'],GausW,LornW)
+
+        return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3+yBi211_1+yBi211_2+yPo215)
 
     def residual(self, parms, data):
         data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0)
@@ -364,7 +373,7 @@ class fit_peaks:
         p.add("LornW",value=0.08,min=0)
         #parms.add("Po212_bratio",value=Po212_bratio,vary=False)
         # Alpha Peak Heights
-        for alpha in ['Po210','Po214','Po218','Po216']:
+        for alpha in ['Po210','Po218','Po216','Po215','Po214']:
             if alpha in self.alpha_list:
                 # if alpha in self.alpha_peak_fits.keys():
                 #     p.add(alpha, value=self.alpha_peak_fits[alpha]['peak_fit']['Amplitude'], vary=True, min=0)
@@ -373,6 +382,12 @@ class fit_peaks:
                 p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
             else:
                 p.add(alpha, value=0.0, vary=False)
+        # Spceial ccase for Bi211 which has 2 peaks with a known BR
+        if 'Bi211' in self.alpha_list:
+            alpha_chn = decay_data["Bi211"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+            p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
+        else:
+            p.add("NBi211", value=0.0, vary=False)
         # Special case for Po212, which we will set it's N by ROI method
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
@@ -398,12 +413,16 @@ class fit_peaks:
                         decay_data["Po210"][0]['energy'], GausW, LornW)
         Po214_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo214"], 
                         decay_data["Po214"][0]['energy'], GausW, LornW)
+        Po215_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo215"], 
+                        decay_data["Po215"][0]['energy'], GausW, LornW)
         Po216_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo216"], 
                         decay_data["Po216"][0]['energy'], GausW, LornW)
         Po218_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo218"], 
                         decay_data["Po218"][0]['energy'], GausW, LornW)
         # Po212_pdf = gaus_lornz(x, self.lmfit_out.params["NPo212"]*decays["Po212"][1], 
         #                     decays["Po212"][0], out.params["GausW"], out.params["LornW"])
+        # This is the normalized integral of a gaus_lornez with an amplitude of 1 at the fit width
+        # The alpha_e is 5.0 (arbritrary) because only interisted in the integral
         int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
         NPo212 = self.lmfit_out.params["NPo212"]
         ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
@@ -415,37 +434,59 @@ class fit_peaks:
                         decay_data["Bi212"][2]['energy'], GausW, LornW)
         Bi2123_pdf = self.fun_gaus_lornz(x, ABi212_3, 
                         decay_data["Bi212"][3]['energy'], GausW, LornW)
-        sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po214_pdf+Bi2121_pdf+Bi2122_pdf+Bi2123_pdf
-        self.alpha_pdf = {"Po210":Po210_pdf, "Po214":Po214_pdf, "Po216":Po216_pdf, "Po218":Po218_pdf, 
-                          "Bi2121":Bi2121_pdf, "Bi2122":Bi2122_pdf, "Bi2123":Bi2123_pdf}
+        NBi211 = self.lmfit_out.params["NBi211"]
+        ABi211_1 = NBi211/int_alpha_pdf * decay_data["Bi211"][0]['BR']
+        ABi211_2 = NBi211/int_alpha_pdf * decay_data["Bi211"][1]['BR']
+        Bi2111_pdf = self.fun_gaus_lornz(x, ABi211_1, 
+                        decay_data["Bi211"][0]['energy'], GausW, LornW)
+        Bi2112_pdf = self.fun_gaus_lornz(x, ABi211_2, 
+                        decay_data["Bi211"][1]['energy'], GausW, LornW)
+        sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po214_pdf\
+                  +Bi2121_pdf+Bi2122_pdf+Bi2123_pdf\
+                  +Bi2111_pdf+Bi2112_pdf
+        self.alpha_pdf = {"Po210":Po210_pdf, "Po214":Po214_pdf, "Po215":Po215_pdf, 
+                          "Po216":Po216_pdf, "Po218":Po218_pdf, 
+                          "Bi2121":Bi2121_pdf, "Bi2122":Bi2122_pdf, "Bi2123":Bi2123_pdf,
+                          "Bi2111":Bi2111_pdf, "Bi2112":Bi2112_pdf
+                          }
         Po212_mask = numpy.where(x>8,1,0)*numpy.where(x<10,1,0) # TODO: Fix Me
         Po210_mask = numpy.zeros(self.nchan)
         Po214_mask = numpy.zeros(self.nchan)
+        Po215_mask = numpy.zeros(self.nchan)
         Po216_mask = numpy.zeros(self.nchan)
         Po218_mask = numpy.zeros(self.nchan)
         Bi2121_mask = numpy.zeros(self.nchan)
         Bi2122_mask = numpy.zeros(self.nchan)
         Bi2123_mask = numpy.zeros(self.nchan)
+        Bi2111_mask = numpy.zeros(self.nchan)
+        Bi2112_mask = numpy.zeros(self.nchan)
         for i,v in enumerate(sum_pdf):
             if v == 0:
                 continue
             Po210_mask[i] = Po210_pdf[i]/v
             Po214_mask[i] = Po214_pdf[i]/v
+            Po215_mask[i] = Po215_pdf[i]/v
             Po216_mask[i] = Po216_pdf[i]/v
             Po218_mask[i] = Po218_pdf[i]/v
             Bi2121_mask[i] = Bi2121_pdf[i]/v
             Bi2122_mask[i] = Bi2122_pdf[i]/v
             Bi2123_mask[i] = Bi2123_pdf[i]/v
+            Bi2111_mask[i] = Bi2111_pdf[i]/v
+            Bi2112_mask[i] = Bi2112_pdf[i]/v
         Po210_mask[Po210_pdf/max(Po210_pdf)<0.005] = 0
         Po214_mask[Po214_pdf/max(Po214_pdf)<0.005] = 0
+        Po215_mask[Po215_pdf/max(Po215_pdf)<0.005] = 0
         Po216_mask[Po216_pdf/max(Po216_pdf)<0.005] = 0
         Po218_mask[Po218_pdf/max(Po218_pdf)<0.005] = 0
         Bi2121_mask[Bi2121_pdf/max(Bi2121_pdf)<0.005]=0
         Bi2122_mask[Bi2122_pdf/max(Bi2122_pdf)<0.005]=0
         Bi2123_mask[Bi2123_pdf/max(Bi2123_pdf)<0.005]=0
-        self.alpha_mask = {"Po210":Po210_mask, "Po214":Po214_mask, "Po216":Po216_mask, "Po218":Po218_mask, 
+        Bi2111_mask[Bi2111_pdf/max(Bi2111_pdf)<0.005]=0
+        Bi2112_mask[Bi2112_pdf/max(Bi2112_pdf)<0.005]=0
+        self.alpha_mask = {"Po210":Po210_mask, "Po214":Po214_mask, "Po215":Po215_mask, "Po216":Po216_mask, "Po218":Po218_mask, 
                            "Po212":Po212_mask, "Bi2121":Bi2121_mask, "Bi2122":Bi2122_mask, "Bi2123":Bi2123_mask,
-                           "All212":Po212_mask+Bi2121_mask+Bi2122_mask+Bi2123_mask}
+                           "All212":Po212_mask+Bi2121_mask+Bi2122_mask+Bi2123_mask,
+                           "Bi2111":Bi2111_mask,"Bi2112":Bi2112_mask,"All211":Bi2111_mask+Bi2112_mask}
         
         if(verbose==True or self.verbose==True):
             plt.figure(figsize=(10,5))
@@ -453,11 +494,14 @@ class fit_peaks:
             plt.plot(x, sum_pdf,'b',alpha=0.3,label="sum fit")
             plt.plot(x, Po218_pdf, label='Po218=%.1f'%numpy.sum(Po218_pdf))
             plt.plot(x, Po216_pdf, label='Po216=%.1f'%numpy.sum(Po216_pdf))
+            plt.plot(x, Po215_pdf, label='Po215=%.1f'%numpy.sum(Po215_pdf))
             plt.plot(x, Po214_pdf, label='Po214=%.1f'%numpy.sum(Po214_pdf))
             #plt.plot(x, Po212_pdf, label='Po212=%.1f'%numpy.sum(Po212_pdf))
             plt.plot(x, Bi2121_pdf, label='Bi2121=%.1f'%numpy.sum(Bi2121_pdf))
             plt.plot(x, Bi2122_pdf, label='Bi2122=%.1f'%numpy.sum(Bi2122_pdf))
             plt.plot(x, Bi2123_pdf, label='Bi2123=%.1f'%numpy.sum(Bi2123_pdf))
+            plt.plot(x, Bi2111_pdf, label='Bi2111=%.1f'%numpy.sum(Bi2111_pdf))
+            plt.plot(x, Bi2112_pdf, label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf))            
             plt.annotate("Po212 ROI\nN=%d"%(NPo212),xy=(9,10))
             plt.xlim(5.5,9.5)
             plt.ylim(0,40)
@@ -471,10 +515,28 @@ class fit_peaks:
             plt.plot(x, Bi2121_pdf,"g",label="Bi212_1")
             plt.plot(x, Bi2122_pdf,"orange",label="Bi212_2")
             plt.plot(x, Bi2123_pdf,"m",label="Bi212_3")
+            plt.plot(x, Bi2112_pdf, label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf)) 
             plt.legend()
             plt.xlim(5.6,6.3)
             plt.ylim(-0.5,1.1*max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)))
             plt.title("Po218 and Bi212 alpha peaks fit")
+
+            if('Bi211' in self.alpha_list):
+                plt.figure(figsize=(10,5))
+                plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
+                plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
+                #plt.plot(x, Po210_pdf,"r",label="Po210")
+                plt.plot(x, Po218_pdf,"r",label="Po218")
+                plt.plot(x, Bi2121_pdf,"g",label="Bi212_1")
+                plt.plot(x, Bi2122_pdf,"orange",label="Bi212_2")
+                plt.plot(x, Bi2123_pdf,"m",label="Bi212_3")
+                plt.plot(x, Bi2111_pdf, label='Bi2111=%.1f'%numpy.sum(Bi2111_pdf))
+                plt.plot(x, Bi2112_pdf, label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf))
+                plt.plot(x, Po215_pdf, label='Po215=%.1f'%numpy.sum(Po215_pdf))
+                plt.legend()
+                plt.xlim(6.2,7.5)
+                plt.ylim(-0.5,1.1*max(max(Bi2111_pdf),max(Bi2112_pdf),max(Po215_pdf)))
+                plt.title("Po218 and Bi212 alpha peaks fit")
 
             plt.figure(figsize=(10,7))
             plt.plot(x, self.sum_spec/max(self.sum_spec),"k.",alpha=0.5,label="Data")
@@ -508,6 +570,7 @@ class fit_peaks:
         for alpha in self.alpha_list:
             if alpha == "Po212":
                 pdf = self.alpha_mask["All212"]
+            if 
             else:
                 pdf = self.alpha_mask[alpha]
             for i in numpy.arange(0,self.inum):
@@ -1839,7 +1902,23 @@ decay_data = {
   # --oo00OOO00oo----oo00OOO00oo----oo00OOO00oo----oo00OOO00oo----oo00OOO00oo----oo00OOO00oo--
   # Actinum Series
   "Rn219":[
-      {'BR':1,'type':'alpha','energy':6.946,'T12':3.96+_s,'daughter':"Bi215"}
+      {'BR':0.794,'type':'alhpa','energy':6.819*_MeV,'T12':3.96*_s,'daughter':'Po215'},
+      {'BR':0.129,'type':'alhpa','energy':6.553*_MeV,'T12':3.96*_s,'daughter':'Po215'},
+      {'BR':0.075,'type':'alhpa','energy':6.425*_MeV,'T12':3.96*_s,'daughter':'Po215'}
+    ],
+  "Po215":[
+      {'BR':1,'type':'alhpa','energy':7.386*_MeV,'T12':1.781*_ms,'daughter':'Pb211'}
+    ],
+  "Pb211":[
+      {'BR':1,'type':'beta','energy':0.579*_MeV,'T12':36.1*_m,'daughter':'Bi211'}
+    ],
+  "Bi211":[
+      {'BR':.99724*0.8377,'type':'alhpa','energy':6.623*_MeV,'T12':2.14*_m,'daughter':'Tl207'},
+      {'BR':.99724*0.1623,'type':'alhpa','energy':6.278*_MeV,'T12':2.14*_m,'daughter':'Tl207'},
+      {'BR':1-.99724,'type':'beta','energy':0.0*_MeV,'T12':2.14*_m,'daughter':'Po211'}
+    ],
+  "Po211":[
+      {'BR':1,'type':'alhpa','energy':7.450*_MeV,'T12':516*_ms,'daughter':None}
     ]
 }
   
