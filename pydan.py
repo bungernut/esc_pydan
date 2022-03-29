@@ -388,6 +388,11 @@ class fit_peaks:
             p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
         else:
             p.add("NBi211", value=0.0, vary=False)
+        if 'Po215' in self.alpha_list:
+            alpha_chn = decay_data["Po215"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+            p.add("APo215", value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
+        else:
+            p.add("APo215", value=0.0, vary=False)
         # Special case for Po212, which we will set it's N by ROI method
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
@@ -441,13 +446,15 @@ class fit_peaks:
                         decay_data["Bi211"][0]['energy'], GausW, LornW)
         Bi2112_pdf = self.fun_gaus_lornz(x, ABi211_2, 
                         decay_data["Bi211"][1]['energy'], GausW, LornW)
-        sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po214_pdf\
+        sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po215_pdf+Po214_pdf\
                   +Bi2121_pdf+Bi2122_pdf+Bi2123_pdf\
                   +Bi2111_pdf+Bi2112_pdf
         self.alpha_pdf = {"Po210":Po210_pdf, "Po214":Po214_pdf, "Po215":Po215_pdf, 
                           "Po216":Po216_pdf, "Po218":Po218_pdf, 
                           "Bi2121":Bi2121_pdf, "Bi2122":Bi2122_pdf, "Bi2123":Bi2123_pdf,
-                          "Bi2111":Bi2111_pdf, "Bi2112":Bi2112_pdf
+                          "Bi2111":Bi2111_pdf, "Bi2112":Bi2112_pdf,
+                          'Bi212':Bi2121_pdf+Bi2122_pdf+Bi2123_pdf,
+                          'Bi211':Bi2111_pdf+Bi2112_pdf
                           }
         Po212_mask = numpy.where(x>8,1,0)*numpy.where(x<10,1,0) # TODO: Fix Me
         Po210_mask = numpy.zeros(self.nchan)
@@ -570,7 +577,6 @@ class fit_peaks:
         for alpha in self.alpha_list:
             if alpha == "Po212":
                 pdf = self.alpha_mask["All212"]
-            if 
             else:
                 pdf = self.alpha_mask[alpha]
             for i in numpy.arange(0,self.inum):
