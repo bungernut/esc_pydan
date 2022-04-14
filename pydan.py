@@ -57,10 +57,9 @@ class esc_run:
     def combine_runs(self,runs):
         # TODO: if A+B=C. Somhow A.data[-1] is missing and B.idata[-1]
         # is also missing. 
-        print(runs)
         self.files = {}
         for run in runs:
-            print("run",run)
+            _nfiles = 0
             # Directory file Extraction
             if self.verbose: 
                 print("Opening files in dir: %s"%(self.run_path))
@@ -71,6 +70,8 @@ class esc_run:
                     # mca is from the AmpTek MCAs
                     # CHN or .000 format is from various ORTEC MCAs
                     self.files[f] = readchn(file=run +'/'+ f)
+                    _nfiles+=1
+            print("run:%s NumFiles:%d"%(run,_nfiles))
         nchans = []
         for f in self.files.keys():
             nchans.append(self.files[f].nchan)
@@ -91,7 +92,7 @@ class esc_run:
         self.imidtime = []
         # Get the data for the run files, this sort puts them in order of acquisition (hopefully)!!!
         for i,k in enumerate(sorted(self.files.keys())):
-            print(i,k)
+            if self.verbose: print(i,k)
             self.livetime[i] = self.files[k].livetime
             self.realtime[i] = self.files[k].realtime
             self.istarttime.append(self.files[k].datetime)
