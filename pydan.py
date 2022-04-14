@@ -106,8 +106,8 @@ class esc_run:
             else:
                 if self.files[k].ftype=="AmpTek":
                     # AMPTEK data is not cumulitive so have to handle it differently from ORTEC
-                    self.idata[i,:] = self.files[k].data
                     self.data[i,:] = self.files[k].data + numpy.sum(self.idata,0)
+                    self.idata[i,:] = self.files[k].data
                     self.ilivetime[i] = self.files[k].livetime
                     self.irealtime[i] = self.files[k].realtime
                     self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
@@ -186,8 +186,8 @@ class esc_run:
             else:
                 if self.files[k].ftype=="AmpTek":
                     # AMPTEK data is not cumulitive so have to handle it differently from ORTEC
-                    self.idata[i,:] = self.files[k].data
                     self.data[i,:] = self.files[k].data + numpy.sum(self.idata,0)
+                    self.idata[i,:] = self.files[k].data
                     self.ilivetime[i] = self.files[k].livetime
                     self.irealtime[i] = self.files[k].realtime
                     self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
@@ -215,7 +215,12 @@ class esc_run:
             s+= "A.header[i] has all the header information as a dictionary, keys are:"
             print(s)
             print(self.header[0].keys())
-               
+
+    def append(self,a_esc_run):
+        if type(a_esc_run) is type(self):
+            print('good')
+
+
 
 
 class fit_peaks:
