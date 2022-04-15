@@ -363,7 +363,7 @@ class fit_peaks:
         data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0)
         return self.lmfit_multi_peak_fun(parms) - data
     
-    def lmfit_peaks(self):
+    def lmfit_peaks(self,recalibrate=True):
         """
         Need to run multi_peak_fit() first to get initial conditions and also need a ESC calibration
         This is done with linear_energy_fit_multipoint(), then probably run multi_peak_fit() and 
@@ -404,7 +404,13 @@ class fit_peaks:
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
         self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
-        print(self.lmfit_out)
+        if self.verbose:
+            print(self.lmfit_out)
+        if recalibrate:
+            print("Recalibrated Energy Scale based on fit m=%.3f b=%.3f"%\
+                (self.lmfit_out.params["x_m"].value, self.lmfit_out.params["x_b"].value))
+            self.esc_calib = {'m':self.lmfit_out.params["x_m"].value,'b':self.lmfit_out.params["x_b"].value}
+            self.channel_energy = (numpy.arange(self.nchan)-self.esc_calib['b'])/self.esc_calib['m']
     
     def make_lmfit_pdfs(self, verbose=False):
         """
