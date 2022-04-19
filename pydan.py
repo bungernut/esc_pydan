@@ -525,7 +525,7 @@ class fit_peaks:
             plt.plot(x, Bi2112_pdf, label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf))            
             plt.annotate("Po212 ROI\nN=%d"%(NPo212),xy=(9,10))
             plt.xlim(5.5,9.5)
-            plt.ylim(0,40)
+            plt.ylim(0,1.1*max((max(Po218_pdf),max(Po216_pdf),max(Po214_pdf),max(Bi2111_pdf))))
             plt.legend()
             
             plt.figure(figsize=(12,5))
