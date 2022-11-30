@@ -648,10 +648,40 @@ class fit_chain:
         self.alpha_counts = peak_fits.alpha_counts
         self.alpha_cph = peak_fits.alpha_cph
         self.alpha_cps = peak_fits.alpha_cps
+        self.rebined = False
         # Run these methods to get the decay chain constants
         self.get_decay_chains()
         self.get_U_chain_matrix()
         self.get_Th_chain_matrix()
+
+    def rebin_uniform(self,n,remainder='cut'):
+        """
+        Rebins by combining adjacent bins in a uniform way by 'n' spectrum.
+        n = number of spec to bin together
+        remainder = ['cut','add']
+        'cut' removes the remainder of spec that do not fit
+        'add' adds the remainder to the last interval
+        """
+        if self.rebined:
+            print("Already rebinned, warning!")
+        rem = self.inum % n
+        _inum = self.inum//n
+        _idata = numpy.zeros((_inum, self.nchan))
+        _irealtime,_istarttime,_iendtime = [],[],[]
+        for i in range(_inum):
+            _idata[i,:] = numpy.sum(self.idata[i*n:(i+1)*n,:],axis=0)
+            _irealtime.append( sum(self.irealtime[i*n:(i+1)*n]) )
+            _istarttime.append( self.istarttime[i*n] )
+            _iendtime.append( self.iendtime[(i+1)*n] )
+        if remainder == 'add':
+            _idata[-1,:] = _idata[-1,:]+numpy.sum(self.idata[-rem:,:],axis=0)
+            _irealtime[-1] = _irealtime[-1]+sum(self.irealtime[-rem:])
+            _iendtime[-1] = self.iendtime[-1]
+        self.inum = _inum
+        self.idata = _idata
+        self.irealtime = numpy.array(_irealtime)
+        self.istarttime = _istarttime
+        self.iendtime = _iendtime
 
     def get_decay_chains(self):
         """
@@ -671,7 +701,7 @@ class fit_chain:
             if U_chain[-1]['decay'] == chain_end:
                 break
         # Thorium chain:
-        chain_start = 'Th228'
+        chain_start = 'Th232'
         chain_end   = 'Po212'
         Th_chain = [decay_data[chain_start][0]]
         Th_chain[-1]['decay'] = chain_start
@@ -795,7 +825,7 @@ class fit_chain:
                 print('  %s Chi2 = %.2f/(%d-1) = %.2f'%(k,numpy.sum(chi2[k]),len(chi2[k]), numpy.sum(chi2[k])/(len(chi2[k])-1)))
         return N0        
         
-    def U_chain_rate(self,N0):
+    def U_chain_rate(self, N0):
         """
         N0 is a vector of initial populations for [Ra226, Rn222, Po218, Pb214, Bi214, Po214].
         Models the decay chain of Uranium. This returns the number of counts
@@ -836,6 +866,34 @@ class fit_chain:
             print("ndecays=", ndecays)
         return ndecays
 
+    def Th_chain_pop(self, N0):
+        """
+        N0    - a vector of initial populations for [Th232, Ra228, Ac228, Th228, Ra224, Rn220, Po216, Pb212, Bi212, Po212].
+                                                        0      1      2      3      4      5      6      7      8      9
+        t_arr - a vector of time stamps to use for the course of the data
+        Models the decay chain of Uranium. This returns the number of counts
+        for each isotope in the chain for each interval. N(t)[iso,interal].
+        General solution to the problem is:
+            [dN/dt] = [A][N] describes the chains
+            [N(t)] = [V][Lambda][V^-1][N0]
+            [V] = eigenvectors matrix
+            [Lambda] = matrix.diag(exp(eigenvalues))
+            decays = lambda * integral(N(t),t0,tf)
+        """
+        # We use self.decay_chain_U to construct the matrix A, this is built in init with get_decay_chains
+        Nt = lambda t_eval,n0: numpy.dot(
+                            numpy.dot(
+                                numpy.dot(
+                                    self.Th_chain_evector, 
+                                    numpy.diag(numpy.exp(self.Th_chain_evalue*t_eval))
+                                    ), 
+                                numpy.linalg.inv(self.Th_chain_evector)
+                                ),
+                            n0)
+        N = numpy.zeros((len(t),len(self.Th_chain_evalue)))
+        for i,j in enumerate(t):
+            N[i,:] = Nt(j,N0)
+        return N
 
     def get_U_chain_matrix(self):
         """
