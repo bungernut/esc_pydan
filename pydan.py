@@ -659,15 +659,16 @@ class fit_chain:
         self.get_Th_chain_matrix()
         self.generate_alpha_pdfs()
         self.bin_idata()
-    
+
+
     def bin_idata(self):
         ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
                                             self.channel_energy < self.Po212_ROI[1]))[0]
-        bin_idata = numpy.copy(self.idata)
-        bin_idata[:,ROI] = 0
-        bin_idata[:,numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.idata[:,ROI],axis=1)
-        bin_idata[:,:400] = 0
-        self.bin_idata = bin_idata
+        _bin_idata = numpy.copy(self.idata)
+        _bin_idata[:,ROI] = 0
+        _bin_idata[:,numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.idata[:,ROI],axis=1)
+        _bin_idata[:,:400] = 0
+        self.idata_binned = _bin_idata
 
 
     def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .8]):
@@ -677,35 +678,48 @@ class fit_chain:
         fitter.migrad()
         self.fit2D_out = fitter
 
+
     def ComputeNLL(self, v):
-        model = self.RnModel(v[0], v[1], v[2], v[3], v[4])
+        model = self.data_model(v[0], v[1], v[2], v[3], v[4])
         mask = numpy.where(model > 0.0)
-        nll = numpy.sum( model[mask] - self.bin_idata[mask] * numpy.log(model[mask]) )
+        nll = numpy.sum( model[mask] - self.idata_binned[mask] * numpy.log(model[mask]) )
         return nll
     
 
-    def RnModel(self, NRa226, NRn222, NTh232, eff84, eff62): 
+    def decay_chain_model_U(self, NRa226, NRn222): 
         # The chain for Rn222 is often out of equilibrium as Rn222 is introduced into the loop when setting up the assay
         N0_U = [NRa226, NRn222, 0, 0, 0, 0]
+        
+        # Calculate populations at those times and the decays in those intervals
+        Nts = self.U_chain_pop(self.ts, N0_U)
+        Nte = self.U_chain_pop(self.te, N0_U)
 
+        # The decays per interval = (average number of atoms in a state)*lambda*dt
+        decays_U = (numpy.multiply(( Nte + Nts )/2.0, self.U_chain_lambdas.T).T * self.ilivetime).T
+        
+        return decays_U
+
+
+    def decay_chain_model_Th(self, NTh232): 
         # For Rn220 the chain is basically in equilibrium as soon as the assay is started
         lamb = self.Th_chain_lambdas.T[0]
         N0_Th = [NTh232, NTh232*lamb[0]/lamb[1], NTh232*lamb[0]/lamb[2], NTh232*lamb[0]/lamb[3], NTh232*lamb[0]/lamb[4], 0, 0, 0, 0, 0]
 
         # Calculate populations at those times and the decays in those intervals
-        Nts = self.U_chain_pop(self.ts, N0_U)
-        Nte = self.U_chain_pop(self.te, N0_U)
         Nts_Th = self.Th_chain_pop(self.ts, N0_Th)
         Nte_Th = self.Th_chain_pop(self.te, N0_Th)
 
         # The decays per interval = (average number of atoms in a state)*lambda*dt
-        dNt_U = (numpy.multiply(( Nte + Nts )/2.0, self.U_chain_lambdas.T).T * self.ilivetime).T
-        dNt_Th = (numpy.multiply(( Nte_Th + Nts_Th )/2.0, self.Th_chain_lambdas.T).T * self.ilivetime).T
+        decays_Th = (numpy.multiply(( Nte_Th + Nts_Th )/2.0, self.Th_chain_lambdas.T).T * self.ilivetime).T
+        return decays_Th
 
 
+    def data_model(self, NRa226, NRn222, NTh232, eff84, eff62):
+        decays_U = self.decay_chain_model_U( NRa226, NRn222 ) 
+        decays_Th = self.decay_chain_model_Th( NTh232 )
         #The returned array is the sum of all the PDF*decay_rates
-        A =  numpy.outer(dNt_U[:,2], self.Po218pdf*eff84) +  numpy.outer(dNt_U[:,4], self.Po214pdf) + \
-             numpy.outer(dNt_Th[:,6], self.Po216pdf*eff62) +  numpy.outer(dNt_Th[:,8], self.Po212pdf_bin)
+        A =  numpy.outer(decays_U[:,2], self.Po218pdf*eff84) +  numpy.outer(decays_U[:,4], self.Po214pdf) + \
+             numpy.outer(decays_Th[:,6], self.Po216pdf*eff62) +  numpy.outer(decays_Th[:,8], self.Po212pdf_bin)
         return A
 
 
@@ -770,7 +784,6 @@ class fit_chain:
 
     def generate_alpha_pdfs(self):
         x = self.channel_energy
-        print(x)
         gw = self.lmfit_out.params["GausW"]
         lw = self.lmfit_out.params["LornW"]
         self.Po218pdf = self.fun_gaus_lornz(x, 1, decay_data['Po218'][0]['energy'], gw, lw)
@@ -831,7 +844,7 @@ class fit_chain:
             _idata[-1,:] = _idata[-1,:] + numpy.sum(self.idata[-rem:,:],axis=0)
             _irealtime[-1] = _irealtime[-1] + sum(self.irealtime[-rem:])
             _iendtime[-1] = self.iendtime[-1]
-            _ilivetime[-1] = self.ilivetime[-1] + sum(self.ilivetime[-rem:])
+            _ilivetime[-1] = _ilivetime[-1] + sum(self.ilivetime[-rem:])
             for a in self.alpha_counts.keys():
                 _alpha_counts[a][-1] =_alpha_counts[a][-1] + sum(self.alpha_counts[a][-rem:])
         self.rebined = True
@@ -845,6 +858,9 @@ class fit_chain:
         self.elapsed_time_sec = [(_istarttime[i]-_istarttime[0]).total_seconds() for i in range(_inum)]
         self.ts = [(i-self.istarttime[0]).total_seconds() for i in self.istarttime]
         self.te = [(i-self.istarttime[0]).total_seconds() for i in self.iendtime]
+        self.alpha_counts = _alpha_counts
+        self.bin_idata()
+
 
     def get_decay_chains(self):
         """
@@ -904,6 +920,7 @@ class fit_chain:
         self.U_chain_evalue  = evalue
         self.U_chain_lambdas = decay_chain_lambdas
 
+
     def get_Th_chain_matrix(self):
         """
         This just grabs data from isotopes table about the Th chain for the diff'e'qs
@@ -923,8 +940,6 @@ class fit_chain:
         self.Th_chain_evector = evector
         self.Th_chain_evalue  = evalue
         self.Th_chain_lambdas = decay_chain_lambdas
-
-
 
 
 
