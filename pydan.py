@@ -1,10 +1,7 @@
 import os
-import sys
-import shutil
 from xml.etree.ElementTree import QName
 import numpy
 import datetime
-import pickle
 import math
 import scipy
 from scipy.optimize.moduleTNC import minimize
@@ -17,6 +14,7 @@ from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
 import lmfit
+import iminuit
 
 
 class esc_run:
@@ -654,13 +652,38 @@ class fit_chain:
         self.alpha_cph = peak_fits.alpha_cph
         self.alpha_cps = peak_fits.alpha_cps
         self.rebined = False
+        self.Po212_ROI = (8.25, 9.5)
         # Run these methods to get the decay chain constants
         self.get_decay_chains()
         self.get_U_chain_matrix()
         self.get_Th_chain_matrix()
         self.generate_alpha_pdfs()
-
+        self.bin_idata()
     
+    def bin_idata(self):
+        ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
+                                            self.channel_energy < self.Po212_ROI[1]))[0]
+        bin_idata = numpy.copy(self.idata)
+        bin_idata[:,ROI] = 0
+        bin_idata[:,numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.idata[:,ROI],axis=1)
+        bin_idata[:,:400] = 0
+        self.bin_idata = bin_idata
+
+
+    def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .8]):
+        fitter = iminuit.Minuit(self.ComputeNLL, IC, name=("NRa","NRn","NTh","eff84","eff62"))
+        fitter.errordef = iminuit.Minuit.LIKELIHOOD # Because we're using a NLL
+        fitter.limits = [(0,None), (0,None), (0,None), (0.,1.), (0.,1.)]
+        fitter.migrad()
+        self.fit2D_out = fitter
+
+    def ComputeNLL(self, v):
+        model = self.RnModel(v[0], v[1], v[2], v[3], v[4])
+        mask = numpy.where(model > 0.0)
+        nll = numpy.sum( model[mask] - self.bin_idata[mask] * numpy.log(model[mask]) )
+        return nll
+    
+
     def RnModel(self, NRa226, NRn222, NTh232, eff84, eff62): 
         # The chain for Rn222 is often out of equilibrium as Rn222 is introduced into the loop when setting up the assay
         N0_U = [NRa226, NRn222, 0, 0, 0, 0]
@@ -679,9 +702,10 @@ class fit_chain:
         dNt_U = (numpy.multiply(( Nte + Nts )/2.0, self.U_chain_lambdas.T).T * self.ilivetime).T
         dNt_Th = (numpy.multiply(( Nte_Th + Nts_Th )/2.0, self.Th_chain_lambdas.T).T * self.ilivetime).T
 
+
         #The returned array is the sum of all the PDF*decay_rates
-        A =  numpy.outer(dNt_U[:,2], self.Po218pdf*eff84) +  numpy.outer(dNt_U[:,4],self.Po214pdf) + \
-            numpy.outer(dNt_Th[:,6], self.Po216pdf*eff62) +  numpy.outer(dNt_Th[:,8],self.Po212pdf)
+        A =  numpy.outer(dNt_U[:,2], self.Po218pdf*eff84) +  numpy.outer(dNt_U[:,4], self.Po214pdf) + \
+             numpy.outer(dNt_Th[:,6], self.Po216pdf*eff62) +  numpy.outer(dNt_Th[:,8], self.Po212pdf_bin)
         return A
 
 
@@ -759,7 +783,14 @@ class fit_chain:
         self.Po218pdf = self.Po218pdf/numpy.sum(self.Po218pdf) # dont forget eff
         self.Po214pdf = self.Po214pdf/numpy.sum(self.Po214pdf)
         self.Po216pdf = self.Po216pdf/numpy.sum(self.Po216pdf) # dont forget eff
-        self.Po212pdf = self.Po212pdf/numpy.sum(self.Po212pdf) 
+        self.Po212pdf = self.Po212pdf/numpy.sum(self.Po212pdf)
+        # Modify the Po212 model to be a single point at the Po212 ROI
+        Po212pdf_bin = numpy.copy(self.Po212pdf)
+        ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
+                          self.channel_energy < self.Po212_ROI[1]))
+        Po212pdf_bin[ROI] = 0
+        Po212pdf_bin[numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.Po212pdf[ROI])
+        self.Po212pdf_bin = Po212pdf_bin
 
 
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
@@ -785,17 +816,24 @@ class fit_chain:
         _inum = self.inum//n
         _idata = numpy.zeros((_inum, self.nchan))
         _irealtime,_istarttime,_iendtime, _ilivetime = [],[],[],[]
+        _alpha_counts = {}
         for i in range(_inum):
             _idata[i,:] = numpy.sum(self.idata[i*n:(i+1)*n,:],axis=0)
             _irealtime.append( sum(self.irealtime[i*n:(i+1)*n]) )
             _istarttime.append( self.istarttime[i*n] )
             _iendtime.append( self.iendtime[(i+1)*n] )
             _ilivetime.append( sum(self.ilivetime[i*n:(i+1)*n]) )
+        for a in self.alpha_counts.keys():
+            _alpha_counts[a] = []
+            for i in range(_inum):
+                _alpha_counts[a].append(sum(self.alpha_counts[a][i*n:(i+1)*n]))
         if remainder == 'add':
             _idata[-1,:] = _idata[-1,:] + numpy.sum(self.idata[-rem:,:],axis=0)
             _irealtime[-1] = _irealtime[-1] + sum(self.irealtime[-rem:])
             _iendtime[-1] = self.iendtime[-1]
             _ilivetime[-1] = self.ilivetime[-1] + sum(self.ilivetime[-rem:])
+            for a in self.alpha_counts.keys():
+                _alpha_counts[a][-1] =_alpha_counts[a][-1] + sum(self.alpha_counts[a][-rem:])
         self.rebined = True
         self.inum = _inum
         self.idata = _idata
