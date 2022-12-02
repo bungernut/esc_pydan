@@ -1,10 +1,7 @@
 import os
-import sys
-import shutil
 from xml.etree.ElementTree import QName
 import numpy
 import datetime
-import pickle
 import math
 import scipy
 from scipy.optimize.moduleTNC import minimize
@@ -17,6 +14,7 @@ from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
 import lmfit
+import iminuit
 
 
 class esc_run:
@@ -314,8 +312,8 @@ class fit_peaks:
                 Y[i] = alpha_A * math.exp(-0.5*((x-alpha_e)/gw)**2.)
             else:
                 Y[i] = alpha_A * (lw/2.)**2./((x-alpha_e)**2.+(lw/2.)**2.)
-            if Y[i] < alpha_A*3.0e-4: Y[i] = 0
-            if Y[i] < 1.0e-3: Y[i] = 0
+            if Y[i] < alpha_A*3.0e-5: Y[i] = 0
+            if Y[i] < 1.0e-4: Y[i] = 0
         return Y
 
 
@@ -618,6 +616,7 @@ class fit_peaks:
             counts.append(numpy.sum(spec[chn_start:chn_stop+1]))
         return counts
 
+
 class fit_chain:
     """
     This class takes alpha-counts vs time, and determines the best initial values for the Bateman equations
@@ -636,127 +635,233 @@ class fit_chain:
         self.elapsed_time_sec = peak_fits.elapsed_time_sec
         self.istarttime = peak_fits.istarttime
         self.iendtime = peak_fits.iendtime
+        # These 2 are needed for fitting
+        self.ts = [(i-self.istarttime[0]).total_seconds() for i in self.istarttime]
+        self.te = [(i-self.istarttime[0]).total_seconds() for i in self.iendtime]
         self.imidtime = peak_fits.imidtime
         self.nchan = peak_fits.nchan
         self.inum = peak_fits.inum
         self.sum_spec = peak_fits.sum_spec
         self.alpha_list = peak_fits.alpha_list
         self.esc_calib = peak_fits.esc_calib
+        self.channel_energy = peak_fits.channel_energy
         self.alpha_mask = peak_fits.alpha_mask
         self.alpha_pdf = peak_fits.alpha_pdf
+        self.lmfit_out = peak_fits.lmfit_out
         self.alpha_counts = peak_fits.alpha_counts
         self.alpha_cph = peak_fits.alpha_cph
         self.alpha_cps = peak_fits.alpha_cps
+        self.rebined = False
+        self.Po212_ROI = (8.25, 9.5)
         # Run these methods to get the decay chain constants
         self.get_decay_chains()
         self.get_U_chain_matrix()
         self.get_Th_chain_matrix()
+        self.generate_alpha_pdfs()
+        self.bin_idata()
 
-    def initial_conditions_input(self, N0_vec_U, N0_vec_Th=None):
-        """
-        N0_vec_U = numpy.array([1e7,0,0,0,0,0]) # Ra226, Rn222, Po218, Pb214, Bi214, Po214
-        N0_vec_Th = numpy.array([1e4,10,0,0,0,0,0]) # Th228, Ra224, Rn220, Po216, Pb212, Bi212+Po212, Pb208
-        """
-        t = [(self.imidtime[i]-self.imidtime[0]).total_seconds() for i in range(self.inum)]
-        Nt_U = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
-                            self.U_chain_evector, numpy.diag(numpy.exp(self.U_chain_evalue*t))), 
-                            numpy.linalg.inv(self.U_chain_evector)),
-                            n0)
-        N_U = numpy.array([Nt_U(i,N0_vec_U) for i in t])
-        A_U = numpy.dot(N_U,numpy.flip(numpy.diag(-self.U_chain_evalue)))
-        if N0_vec_Th != None:
-            Nt_Th = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
-                                self.Th_chain_evector, numpy.diag(numpy.exp(self.Th_chain_evalue*t))), 
-                                numpy.linalg.inv(self.Th_chain_evector)),
-                                n0)   
-            N_Th = numpy.array([Nt_Th(i,N0_vec_Th) for i in t])
-            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-self.Th_chain_evalue)))
+
+    def bin_idata(self):
+        ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
+                                            self.channel_energy < self.Po212_ROI[1]))[0]
+        _bin_idata = numpy.copy(self.idata)
+        _bin_idata[:,ROI] = 0
+        _bin_idata[:,numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.idata[:,ROI],axis=1)
+        _bin_idata[:,:400] = 0
+        self.idata_binned = _bin_idata
+
+
+    def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .8]):
+        fitter = iminuit.Minuit(self.ComputeNLL, IC, name=("NRa","NRn","NTh","eff84","eff62"))
+        fitter.errordef = iminuit.Minuit.LIKELIHOOD # Because we're using a NLL
+        fitter.limits = [(0,None), (0,None), (0,None), (0.,1.), (0.,1.)]
+        fitter.migrad()
+        self.fit2D_out = fitter
+
+
+    def ComputeNLL(self, v):
+        model = self.data_model(v[0], v[1], v[2], v[3], v[4])
+        mask = numpy.where(model > 0.0)
+        nll = numpy.sum( model[mask] - self.idata_binned[mask] * numpy.log(model[mask]) )
+        return nll
+    
+
+    def decay_chain_model_U(self, NRa226, NRn222): 
+        # The chain for Rn222 is often out of equilibrium as Rn222 is introduced into the loop when setting up the assay
+        N0_U = [NRa226, NRn222, 0, 0, 0, 0]
         
-        plt.subplots(2,2,figsize=(10,8))
-        plt.subplot(2,2,1)
-        plt.plot(t,self.alpha_cps['Po218'],'.')
-        plt.plot(t,A_U[:,2],label='Po218')
-        plt.title('Po218')
-        plt.ylabel('Activity (cps)')
-        plt.subplot(2,2,2)
-        plt.plot(t,self.alpha_cps['Po214'],'.')
-        plt.plot(t,A_U[:,5],label='Po214')
-        plt.title('Po214')
-        plt.subplot(2,2,3)
-        plt.plot(t,self.alpha_cps['Po216'],'.')
-        if N0_vec_Th != None: plt.plot(t,A_Th[:,3],label='Po216')
-        plt.title('Po216')
-        plt.ylabel('Activity (cps)')
-        plt.xlabel('Interval')
-        plt.subplot(2,2,4)
-        plt.plot(t,self.alpha_cps['Po212'],'.')
-        if N0_vec_Th != None: plt.plot(t,A_Th[:,5]*4.0,label='Bo212')
-        plt.title('Po212+Bi212')
-        plt.xlabel('Interval')
-        plt.tight_layout()
+        # Calculate populations at those times and the decays in those intervals
+        Nts = self.U_chain_pop(self.ts, N0_U)
+        Nte = self.U_chain_pop(self.te, N0_U)
+
+        # The decays per interval = (average number of atoms in a state)*lambda*dt
+        decays_U = (numpy.multiply(( Nte + Nts )/2.0, self.U_chain_lambdas.T).T * self.ilivetime).T
+        
+        return decays_U
 
 
-    def initial_conditions_estimate_U(self):
+    def decay_chain_model_Th(self, NTh232): 
+        # For Rn220 the chain is basically in equilibrium as soon as the assay is started
+        lamb = self.Th_chain_lambdas.T[0]
+        N0_Th = [NTh232, NTh232*lamb[0]/lamb[1], NTh232*lamb[0]/lamb[2], NTh232*lamb[0]/lamb[3], NTh232*lamb[0]/lamb[4], 0, 0, 0, 0, 0]
+
+        # Calculate populations at those times and the decays in those intervals
+        Nts_Th = self.Th_chain_pop(self.ts, N0_Th)
+        Nte_Th = self.Th_chain_pop(self.te, N0_Th)
+
+        # The decays per interval = (average number of atoms in a state)*lambda*dt
+        decays_Th = (numpy.multiply(( Nte_Th + Nts_Th )/2.0, self.Th_chain_lambdas.T).T * self.ilivetime).T
+        return decays_Th
+
+
+    def data_model(self, NRa226, NRn222, NTh232, eff84, eff62):
+        decays_U = self.decay_chain_model_U( NRa226, NRn222 ) 
+        decays_Th = self.decay_chain_model_Th( NTh232 )
+        #The returned array is the sum of all the PDF*decay_rates
+        A =  numpy.outer(decays_U[:,2], self.Po218pdf*eff84) +  numpy.outer(decays_U[:,4], self.Po214pdf) + \
+             numpy.outer(decays_Th[:,6], self.Po216pdf*eff62) +  numpy.outer(decays_Th[:,8], self.Po212pdf_bin)
+        return A
+
+
+    def U_chain_pop(self, t, N0):
         """
-        Guesses the initial concentrations of Rn222, Ra226 based on alpha counts without fitting.
-        Alpha counting needs to be performed before this step!
-        This uses a guess of count_eff_U to relate data to the number of actual atoms in the system.
+        N0    - a vector of initial populations for [Ra226, Rn222, Po218, Pb214, Bi214, Po214].
+        t_arr - a vector of time stamps to use for the course of the data
+        Models the decay chain of Uranium. This returns the number of counts
+        for each isotope in the chain for each interval. N(t)[iso,interal].
+        General solution to the problem is:
+            [dN/dt] = [A][N] describes the chains
+            [N(t)] = [V][Lambda][V^-1][N0]
+            [V] = eigenvectors matrix
+            [Lambda] = matrix.diag(exp(eigenvalues))
+            decays = lambda * integral(N(t),t0,tf)
         """
-        # Fit a naive function of exponential decay and exponential growth p1*exp(-lt)+p2(1-exp(-lt))
-        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']))
-        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cph['Po218'])
-        # Orginize the return into an array of inital values
-        N0 = numpy.zeros(len(self.decay_chain_U))
-        for i,alpha in enumerate(self.decay_chain_U):
-            if alpha['decay'] == 'Rn222':
-                if popt[0]>0:
-                    N0[i] = popt[0]/(3600.*24.) / (ln2/alpha['T12'])
-            if alpha['decay'] == 'Ra226':
-                if popt[1]>0:
-                    N0[i] = popt[1]/(3600.*24.) / (ln2/alpha['T12'])
-        # Tons of verbose output !!!!!!
-        if self.verbose:
-            print("initial_conditions_estimate_U:")
-            print(" Fit Rn0*exp(-t/tau)+Ra0*(1-exp(-t/tau) to Po218")
-            print("  Rn0 = %.2f dpd"%popt[0])
-            print("  Ra0 = %.2f dpd"%popt[1])
-            print(" bin_width ~ %d sec"%self.irealtime[0])
-            print(" CovMatrix = ", pcov)
-            if min(popt)<0:
-                print(" Setting negative fit values to zero")
-            print(" Initial guess populations is (in atoms):")
-            for i,alpha in enumerate(self.decay_chain_U):
-                print("   %s: %d,%.2e dpd"%(alpha['decay'],N0[i],N0[i]*ln2/(decays[alpha['decay']][0]['T12']/3600./24.)))
-            leg = []
-            model = self.U_chain_rate(N0)
-            chi2 = {}
-            for alpha in self.alpha_counts.keys():
-                if alpha in ['Po210','Po212','Po216']: continue
-                for i,a in enumerate(self.decay_chain_U):
-                    if a['decay'] == alpha:
-                        ialpha = i
-                        break
-                yerror = numpy.zeros((2,self.inum))
-                tmp = scipy.stats.poisson.interval(0.682,self.alpha_cpd[alpha])
-                yerror[0,:] = numpy.array(self.alpha_cpd[alpha]) - tmp[0]
-                yerror[1,:] = tmp[1] - numpy.array(self.alpha_cpd[alpha])
-                plt.errorbar(self.elapsed_time_sec, self.alpha_cpd[alpha], yerr=yerror, fmt='o', label='%s data'%alpha)
-                leg.append('%s data'%alpha)
-                plt.plot(self.elapsed_time_sec, model[ialpha]*3600.*24./self.ilivetime, label='%s model'%alpha)
-                leg.append('%s fit'%alpha)
-                chi2[alpha] = (self.alpha_counts[alpha] - model[ialpha])**2. / model[ialpha]
-            leg = plt.legend(loc=1, borderaxespad=0.)
-            leg.get_frame().set_alpha(0.5)
-            plt.xlabel("Elapsed Time (sec)")
-            plt.ylabel("Counts Per Day")
-            plt.title('Initial estimate (U-chain) [A1*exp(-t/tau)+A2(1-exp(-t/tau))]')
-            plt.show()
-            print("Calculating Chi^2 of estimate:")
-            for k in chi2.keys():
-                print('  %s Chi2 = %.2f/(%d-1) = %.2f'%(k,numpy.sum(chi2[k]),len(chi2[k]), numpy.sum(chi2[k])/(len(chi2[k])-1)))
-        return N0        
+        # We use self.decay_chain_U to construct the matrix A, this is built in init with get_decay_chains
+        Nt = lambda t_eval,n0: numpy.dot(
+                            numpy.dot(
+                                numpy.dot(
+                                    self.U_chain_evector, 
+                                    numpy.diag(numpy.exp(self.U_chain_evalue*t_eval))
+                                    ), 
+                                numpy.linalg.inv(self.U_chain_evector)
+                                ),
+                            n0)
+        N = numpy.zeros((len(t),len(self.U_chain_evalue)))
+        for i,j in enumerate(t):
+            N[i,:] = Nt(j,N0)
+        return N
 
- 
+
+    def Th_chain_pop(self, t, N0):
+        """
+        N0    - a vector of initial populations for [Th232, Ra228, Ac228, Th228, Ra224, Rn220, Po216, Pb212, Bi212, Po212].
+                                                        0      1      2      3      4      5      6      7      8      9
+        t_arr - a vector of time stamps to use for the course of the data
+        Models the decay chain of Uranium. This returns the number of counts
+        for each isotope in the chain for each interval. N(t)[iso,interal].
+        General solution to the problem is:
+            [dN/dt] = [A][N] describes the chains
+            [N(t)] = [V][Lambda][V^-1][N0]
+            [V] = eigenvectors matrix
+            [Lambda] = matrix.diag(exp(eigenvalues))
+            decays = lambda * integral(N(t),t0,tf)
+        """
+        # We use self.decay_chain_U to construct the matrix A, this is built in init with get_decay_chains
+        Nt = lambda t_eval,n0: numpy.dot(
+                            numpy.dot(
+                                numpy.dot(
+                                    self.Th_chain_evector, 
+                                    numpy.diag(numpy.exp(self.Th_chain_evalue*t_eval))
+                                    ), 
+                                numpy.linalg.inv(self.Th_chain_evector)
+                                ),
+                            n0)
+        N = numpy.zeros((len(t),len(self.Th_chain_evalue)))
+        for i,j in enumerate(t):
+            N[i,:] = Nt(j,N0)
+        return N
+
+
+    def generate_alpha_pdfs(self):
+        x = self.channel_energy
+        gw = self.lmfit_out.params["GausW"]
+        lw = self.lmfit_out.params["LornW"]
+        self.Po218pdf = self.fun_gaus_lornz(x, 1, decay_data['Po218'][0]['energy'], gw, lw)
+        self.Po214pdf = self.fun_gaus_lornz(x, 1, decay_data['Po214'][0]['energy'], gw, lw)
+        self.Po216pdf = self.fun_gaus_lornz(x, 1, decay_data['Po216'][0]['energy'], gw, lw)
+        self.Po212pdf = self.fun_gaus_lornz(x, decay_data['Bi212'][0]['BR'],decay_data['Po212'][0]['energy'],gw,lw) \
+                +self.fun_gaus_lornz(x, decay_data['Bi212'][1]['BR'],decay_data['Bi212'][1]['energy'],gw,lw) \
+                +self.fun_gaus_lornz(x, decay_data['Bi212'][2]['BR'],decay_data['Bi212'][2]['energy'],gw,lw) \
+                +self.fun_gaus_lornz(x, decay_data['Bi212'][3]['BR'],decay_data['Bi212'][3]['energy'],gw,lw)
+        self.Po218pdf = self.Po218pdf/numpy.sum(self.Po218pdf) # dont forget eff
+        self.Po214pdf = self.Po214pdf/numpy.sum(self.Po214pdf)
+        self.Po216pdf = self.Po216pdf/numpy.sum(self.Po216pdf) # dont forget eff
+        self.Po212pdf = self.Po212pdf/numpy.sum(self.Po212pdf)
+        # Modify the Po212 model to be a single point at the Po212 ROI
+        Po212pdf_bin = numpy.copy(self.Po212pdf)
+        ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
+                          self.channel_energy < self.Po212_ROI[1]))
+        Po212pdf_bin[ROI] = 0
+        Po212pdf_bin[numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.Po212pdf[ROI])
+        self.Po212pdf_bin = Po212pdf_bin
+
+
+    def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
+        Y = numpy.zeros(X.size)
+        mask_gaus = numpy.where(X > alpha_e)
+        mask_lorn = numpy.where(X <= alpha_e)
+        Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
+        Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
+        return Y
+
+
+    def rebin_uniform(self,n,remainder='cut'):
+        """
+        Rebins by combining adjacent bins in a uniform way by 'n' spectrum.
+        n = number of spec to bin together
+        remainder = ['cut','add']
+        'cut' removes the remainder of spec that do not fit
+        'add' adds the remainder to the last interval
+        """
+        if self.rebined:
+            print("Already rebinned, warning!")
+        rem = self.inum % n
+        _inum = self.inum//n
+        _idata = numpy.zeros((_inum, self.nchan))
+        _irealtime,_istarttime,_iendtime, _ilivetime = [],[],[],[]
+        _alpha_counts = {}
+        for i in range(_inum):
+            _idata[i,:] = numpy.sum(self.idata[i*n:(i+1)*n,:],axis=0)
+            _irealtime.append( sum(self.irealtime[i*n:(i+1)*n]) )
+            _istarttime.append( self.istarttime[i*n] )
+            _iendtime.append( self.iendtime[(i+1)*n] )
+            _ilivetime.append( sum(self.ilivetime[i*n:(i+1)*n]) )
+        for a in self.alpha_counts.keys():
+            _alpha_counts[a] = []
+            for i in range(_inum):
+                _alpha_counts[a].append(sum(self.alpha_counts[a][i*n:(i+1)*n]))
+        if remainder == 'add':
+            _idata[-1,:] = _idata[-1,:] + numpy.sum(self.idata[-rem:,:],axis=0)
+            _irealtime[-1] = _irealtime[-1] + sum(self.irealtime[-rem:])
+            _iendtime[-1] = self.iendtime[-1]
+            _ilivetime[-1] = _ilivetime[-1] + sum(self.ilivetime[-rem:])
+            for a in self.alpha_counts.keys():
+                _alpha_counts[a][-1] =_alpha_counts[a][-1] + sum(self.alpha_counts[a][-rem:])
+        self.rebined = True
+        self.inum = _inum
+        self.idata = _idata
+        self.irealtime = numpy.array(_irealtime)
+        self.istarttime = _istarttime
+        self.iendtime = _iendtime
+        self.ilivetime = _ilivetime
+        self.imidtime = [_istarttime[i]+(_iendtime[i]-_istarttime[i])/2. for i in range(_inum)]
+        self.elapsed_time_sec = [(_istarttime[i]-_istarttime[0]).total_seconds() for i in range(_inum)]
+        self.ts = [(i-self.istarttime[0]).total_seconds() for i in self.istarttime]
+        self.te = [(i-self.istarttime[0]).total_seconds() for i in self.iendtime]
+        self.alpha_counts = _alpha_counts
+        self.bin_idata()
+
+
     def get_decay_chains(self):
         """
         This code just assembles the decay chain information needed by the fitting model.
@@ -775,7 +880,7 @@ class fit_chain:
             if U_chain[-1]['decay'] == chain_end:
                 break
         # Thorium chain:
-        chain_start = 'Th228'
+        chain_start = 'Th232'
         chain_end   = 'Po212'
         Th_chain = [decay_data[chain_start][0]]
         Th_chain[-1]['decay'] = chain_start
@@ -792,49 +897,7 @@ class fit_chain:
             for i in Th_chain:
                 print(i)
         self.decay_chain_U = U_chain
-        self.decay_chain_Th = Th_chain     
-
-        
-    def U_chain_rate(self,N0):
-        """
-        N0 is a vector of initial populations for [Ra226, Rn222, Po218, Pb214, Bi214, Po214].
-        Models the decay chain of Uranium. This returns the number of counts
-        for each isotope in the chain for each interval. N(t)[iso,interal].
-        General solution to the problem is:
-          [dN/dt] = [A][N] describes the chains
-          [N(t)] = [V][Lambda][V^-1][N0]
-          [V] = eigenvectors matrix
-          [Lambda] = matrix.diag(exp(eigenvalues))
-          decays = lambda * integral(N(t),t0,tf)
-        """
-        #TODO: maybe add optional time_array if you want to use not self.datetime
-        # We use self.decay_chain_U to construct the matrix A, this is built in init with get_decay_chains
-        Nt = lambda t,n0: numpy.dot(
-                            numpy.dot(
-                                numpy.dot(
-                                    self.U_chain_evector, 
-                                    numpy.diag(numpy.exp(self.U_chain_evalue*t))
-                                    ), 
-                                numpy.linalg.inv(self.U_chain_evector)
-                                ),
-                            n0)
-        # This integrates the number of atoms in an interval so we can get the decay rate (multiply by lambda)
-        # JF translation: Total number of decays in the interval
-        ndecays = numpy.zeros((len(self.decay_chain_U),self.inum))
-        # Loop over intervals (individual spectra)
-        #TODO: why integrate over realtime!
-        for i in range(self.inum):
-            it0 = ( self.istarttime[i] - self.istarttime[0] ).total_seconds()
-            itf = ( self.iendtime[i]   - self.istarttime[0] ).total_seconds()
-            ita,istep = numpy.linspace(it0,itf,num=50,endpoint=False,retstep=True)
-            # Numerical integration for the interval
-            for t in ita:
-                #print(Nt(t,N0)*istep)
-                ndecays[:,i] += Nt(t,N0)*istep
-        ndecays = ndecays * self.U_chain_lambdas #TODO: Fix the way livetime is handled
-        if self.verbose>1: 
-            print("ndecays=", ndecays)
-        return ndecays
+        self.decay_chain_Th = Th_chain    
 
 
     def get_U_chain_matrix(self):
@@ -850,27 +913,13 @@ class fit_chain:
             decay_chain_lambdas[i] = ln2/self.decay_chain_U[i]['T12']
             if i+1<len(self.decay_chain_U):
                 A[i+1,i] = ln2/self.decay_chain_U[i]['T12']
-            #if self.verbose>1:
-            #    print "%s: t12=%.2e sec, lambda=%.2e 1/sec"%(self.decay_chain_U[i]['decay'],self.decay_chain_U[i]['T12'],decay_chain_lambdas[i])
         # Get eigenvalues and vectors
         self.U_chain_matrix = A
         evalue,evector = numpy.linalg.eig(A)
-        # Verbose Printout shows matrix A and eigenvalue/vector pairs
-        if self.verbose>1:
-            #print "A="
-            self.print_mat(A)
-            #print "\n"
-            #print "Eigenvalue: Eigenvector"
-            #for i in range(len(evalue)):
-            #    print '%d:'%i, evalue[i], evector[:,i]
-            #print "\n"
-            #print "V="
-            self.print_mat(evector)
-            #print "V^{-1}="
-            self.print_mat(numpy.linalg.inv(evector))
         self.U_chain_evector = evector
         self.U_chain_evalue  = evalue
         self.U_chain_lambdas = decay_chain_lambdas
+
 
     def get_Th_chain_matrix(self):
         """
@@ -885,109 +934,14 @@ class fit_chain:
             decay_chain_lambdas[i] = ln2/self.decay_chain_Th[i]['T12']
             if i+1<len(self.decay_chain_Th):
                 A[i+1,i] = ln2/self.decay_chain_Th[i]['T12']
-            #if self.verbose>1:
-            #    print "%s: t12=%.2e sec, lambda=%.2e 1/sec"%(self.decay_chain_U[i]['decay'],self.decay_chain_U[i]['T12'],decay_chain_lambdas[i])
         # Get eigenvalues and vectors
         self.Th_chain_matrix = A
         evalue,evector = numpy.linalg.eig(A)
-        # Verbose Printout shows matrix A and eigenvalue/vector pairs
-        if self.verbose>1:
-            #print "A="
-            self.print_mat(A)
-            #print "\n"
-            #print "Eigenvalue: Eigenvector"
-            #for i in range(len(evalue)):
-            #    print '%d:'%i, evalue[i], evector[:,i]
-            #print "\n"
-            #print "V="
-            self.print_mat(evector)
-            #print "V^{-1}="
-            self.print_mat(numpy.linalg.inv(evector))
         self.Th_chain_evector = evector
         self.Th_chain_evalue  = evalue
         self.Th_chain_lambdas = decay_chain_lambdas
 
 
-    def print_mat(self,mat):
-        """
-        This prints out a given matrix to STDIO in a pretty format
-        """
-        if sum(mat.shape)-1 == mat.size:
-            # 1D matrix
-            for i in range(mat.size):
-                print('% .3f'%mat[i])
-        else:
-            # 2D
-            for i in range(len(mat[0,:])):
-                s = ''
-                for j in range(len(mat[:,i])):
-                    s+='% .3e\t'%mat[i,j]
-                print(s)
-        #print "\n"
-
-    def fit_U_chain(self, custom_eff = None):
-        """
-        Fit on U chain, with floating parameters for Ra226, Rn222, Po218, Pb214, Bi214.
-        If no optional arguments are given this fits the counts only.
-        custom_eff = tuple of efficiencies to use for (drift, charge_fraction, diode)
-        if you want to float any of these values then append boolians in same order, 
-        so len(custom_eff) must be either 3 or 6. 
-        """
-        # Calculate the initial values from a simple model
-        N0_initial = self.initial_conditions_estimate_U()
-        # Initialize lmfit parameters
-        parms = lmfit.Parameters()
-        for i,a in enumerate(self.decay_chain_U):
-            if a['decay'] in ['Po214','Pb210']:
-                continue
-                #parms.add(a['decay'], value=0, vary=False, min=0.)
-            else:
-                parms.add(a['decay'], value=N0_initial[i], vary=True, min=0.)
-        if custom_eff != None:
-            if len(custom_eff) == 3:
-                parms.add('drift_eff', value = custom_eff[0], vary=False)
-                parms.add('charge_eff', value = custom_eff[1], vary=False)
-                parms.add('diode_eff', value = custom_eff[2], vary=False)
-            elif len(custom_eff) == 6:
-                parms.add('drift_eff', value = custom_eff[0], vary = custom_eff[3], min = .01)
-                parms.add('charge_eff', value = custom_eff[1], vary = custom_eff[4], min = .01)
-                parms.add('diode_eff', value = custom_eff[2], vary = custom_eff[5], min = .01)
-            else:
-                #print "unknown parameter: ", custom_eff
-                pass
-        result = lmfit.minimize(self.chi2_parms, parms)
-        #final = self.alpha_counts[alpha] + result.residual
-        lmfit.report_fit(parms)
-
-
-    def chi2_parms(self, parms):
-        """
-        This is used as a function to minimize, chi^2
-        """
-        N0 = []
-        # Unpack values from parms
-        for i,a in enumerate(self.decay_chain_U):
-            if a['decay'] in parms.keys():
-                N0.append(parms[a['decay']].value)
-            else:
-                N0.append(0)
-        # Get # alphas from model and initial conditions guess
-        model = self.U_chain_rate(N0)
-        # Calculate chi2 for data (Uranium chain)
-        chi2 = {}
-        chi2_test = numpy.array([])
-        chi2_tot = 0
-        for alpha in ['Po214','Po218']:
-            for i,a in enumerate(self.decay_chain_U):
-                if self.decay_chain_U[i]['decay'] == alpha:
-                    ialpha = i
-                    break
-            chi2[alpha] = (model[ialpha] - self.alpha_counts[alpha]) / (self.alpha_counts[alpha])**.5
-            chi2_tot += numpy.sum((model[ialpha] - self.alpha_counts[alpha]) / (self.alpha_counts[alpha])**.5)
-            chi2_test = numpy.append(chi2_test,(model[ialpha] - self.alpha_counts[alpha]) / (self.alpha_counts[alpha])**.5)
-        #print chi2
-        #print chi2_tot
-        return chi2_test
 
 class sim_esc:
     """
@@ -1159,7 +1113,176 @@ class sim_esc:
 class junk:
     def __init__(self):
         pass
-      
+    
+    def initial_conditions_input(self, N0_vec_U, N0_vec_Th=None):
+        """
+        N0_vec_U = numpy.array([1e7,0,0,0,0,0]) # Ra226, Rn222, Po218, Pb214, Bi214, Po214
+        N0_vec_Th = numpy.array([1e4,10,0,0,0,0,0]) # Th228, Ra224, Rn220, Po216, Pb212, Bi212+Po212, Pb208
+        """
+        t = [(self.imidtime[i]-self.imidtime[0]).total_seconds() for i in range(self.inum)]
+        Nt_U = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
+                            self.U_chain_evector, numpy.diag(numpy.exp(self.U_chain_evalue*t))), 
+                            numpy.linalg.inv(self.U_chain_evector)),
+                            n0)
+        N_U = numpy.array([Nt_U(i,N0_vec_U) for i in t])
+        A_U = numpy.dot(N_U,numpy.flip(numpy.diag(-self.U_chain_evalue)))
+        if N0_vec_Th != None:
+            Nt_Th = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
+                                self.Th_chain_evector, numpy.diag(numpy.exp(self.Th_chain_evalue*t))), 
+                                numpy.linalg.inv(self.Th_chain_evector)),
+                                n0)   
+            N_Th = numpy.array([Nt_Th(i,N0_vec_Th) for i in t])
+            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-self.Th_chain_evalue)))
+        
+        plt.subplots(2,2,figsize=(10,8))
+        plt.subplot(2,2,1)
+        plt.plot(t,self.alpha_cps['Po218'],'.')
+        plt.plot(t,A_U[:,2],label='Po218')
+        plt.title('Po218')
+        plt.ylabel('Activity (cps)')
+        plt.subplot(2,2,2)
+        plt.plot(t,self.alpha_cps['Po214'],'.')
+        plt.plot(t,A_U[:,5],label='Po214')
+        plt.title('Po214')
+        plt.subplot(2,2,3)
+        plt.plot(t,self.alpha_cps['Po216'],'.')
+        if N0_vec_Th != None: plt.plot(t,A_Th[:,3],label='Po216')
+        plt.title('Po216')
+        plt.ylabel('Activity (cps)')
+        plt.xlabel('Interval')
+        plt.subplot(2,2,4)
+        plt.plot(t,self.alpha_cps['Po212'],'.')
+        if N0_vec_Th != None: plt.plot(t,A_Th[:,5]*4.0,label='Bo212')
+        plt.title('Po212+Bi212')
+        plt.xlabel('Interval')
+        plt.tight_layout()
+
+    def fit_U_chain(self, custom_eff = None):
+        """
+        Fit on U chain, with floating parameters for Ra226, Rn222, Po218, Pb214, Bi214.
+        If no optional arguments are given this fits the counts only.
+        custom_eff = tuple of efficiencies to use for (drift, charge_fraction, diode)
+        if you want to float any of these values then append boolians in same order, 
+        so len(custom_eff) must be either 3 or 6. 
+        """
+        # Calculate the initial values from a simple model
+        N0_initial = self.initial_conditions_estimate_U()
+        # Initialize lmfit parameters
+        parms = lmfit.Parameters()
+        for i,a in enumerate(self.decay_chain_U):
+            if a['decay'] in ['Po214','Pb210']:
+                continue
+                #parms.add(a['decay'], value=0, vary=False, min=0.)
+            else:
+                parms.add(a['decay'], value=N0_initial[i], vary=True, min=0.)
+        if custom_eff != None:
+            if len(custom_eff) == 3:
+                parms.add('drift_eff', value = custom_eff[0], vary=False)
+                parms.add('charge_eff', value = custom_eff[1], vary=False)
+                parms.add('diode_eff', value = custom_eff[2], vary=False)
+            elif len(custom_eff) == 6:
+                parms.add('drift_eff', value = custom_eff[0], vary = custom_eff[3], min = .01)
+                parms.add('charge_eff', value = custom_eff[1], vary = custom_eff[4], min = .01)
+                parms.add('diode_eff', value = custom_eff[2], vary = custom_eff[5], min = .01)
+            else:
+                #print "unknown parameter: ", custom_eff
+                pass
+        result = lmfit.minimize(self.chi2_parms, parms, nan_policy='omit')
+        #final = self.alpha_counts[alpha] + result.residual
+        lmfit.report_fit(parms)
+
+
+    def chi2_parms(self, parms):
+        """
+        This is used as a function to minimize, chi^2
+        """
+        N0 = []
+        # Unpack values from parms
+        for i,a in enumerate(self.decay_chain_U):
+            if a['decay'] in parms.keys():
+                N0.append(parms[a['decay']].value)
+            else:
+                N0.append(0)
+        # Get # alphas from model and initial conditions guess
+        model = self.U_chain_rate(N0)
+        # Calculate chi2 for data (Uranium chain)
+        chi2 = {}
+        chi2_test = numpy.array([])
+        chi2_tot = 0
+        for alpha in ['Po214','Po218']:
+            for i,a in enumerate(self.decay_chain_U):
+                if self.decay_chain_U[i]['decay'] == alpha:
+                    ialpha = i
+                    break
+            chi2[alpha] = (model[ialpha] - self.alpha_counts[alpha]) / (model[ialpha])**.5
+            chi2_tot += numpy.sum((model[ialpha] - self.alpha_counts[alpha]) / (model[ialpha])**.5)
+            chi2_test = numpy.append(chi2_test,(model[ialpha] - self.alpha_counts[alpha]) / (model[ialpha])**.5)
+        #print(chi2)
+        print(chi2_tot)
+        return chi2_test
+
+    def initial_conditions_estimate_U(self):
+        """
+        Guesses the initial concentrations of Rn222, Ra226 based on alpha counts without fitting.
+        Alpha counting needs to be performed before this step!
+        This uses a guess of count_eff_U to relate data to the number of actual atoms in the system.
+        """
+        # Fit a naive function of exponential decay and exponential growth p1*exp(-lt)+p2(1-exp(-lt))
+        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decay_data['Ra226'][0]['T12']))
+        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cps['Po218'])
+        # Orginize the return into an array of inital values
+        N0 = numpy.zeros(len(self.decay_chain_U))
+        for i,alpha in enumerate(self.decay_chain_U):
+            if alpha['decay'] == 'Rn222':
+                if popt[0]>0:
+                    N0[i] = popt[0]/(3600.*24.) / (ln2/alpha['T12'])
+            if alpha['decay'] == 'Ra226':
+                if popt[1]>0:
+                    N0[i] = popt[1]/(3600.*24.) / (ln2/alpha['T12'])
+        # Tons of verbose output !!!!!!
+        if self.verbose:
+            print("initial_conditions_estimate_U:")
+            print(" Fit Rn0*exp(-t/tau)+Ra0*(1-exp(-t/tau) to Po218")
+            print("  Rn0 = %.2e Bq"%popt[0])
+            print("  Ra0 = %.2e Bq"%popt[1])
+            print(" bin_width ~ %d sec"%self.irealtime[0])
+            print(" CovMatrix = ", pcov)
+            if min(popt)<0:
+                print(" Setting negative fit values to zero")
+            print(" Initial guess populations is (in atoms):")
+            for i,alpha in enumerate(self.decay_chain_U):
+                print("   %s: %d,%.2e dpd"%(alpha['decay'],N0[i],N0[i]*ln2/(decay_data[alpha['decay']][0]['T12']/3600./24.)))
+            leg = []
+            model = self.U_chain_rate(N0)
+            chi2 = {}
+            for alpha in self.alpha_counts.keys():
+                if alpha in ['Po210','Po212','Po216']: continue
+                for i,a in enumerate(self.decay_chain_U):
+                    if a['decay'] == alpha:
+                        ialpha = i
+                        break
+                #yerror = numpy.zeros((2,self.inum))
+                #tmp = scipy.stats.poisson.interval(0.682,self.alpha_counts[alpha])
+                #yerror[0,:] = numpy.array(self.alpha_counts[alpha]) - tmp[0]
+                #yerror[1,:] = tmp[1] - numpy.array(self.alpha_counts[alpha])
+                plt.plot(self.elapsed_time_sec, self.alpha_counts[alpha], 'o', label='%s data'%alpha)
+                leg.append('%s data'%alpha)
+                plt.plot(self.elapsed_time_sec, model[ialpha], label='%s model'%alpha)
+                leg.append('%s fit'%alpha)
+                chi2[alpha] = (self.alpha_counts[alpha] - model[ialpha])**2. / model[ialpha]
+            leg = plt.legend(loc=1, borderaxespad=0.)
+            leg.get_frame().set_alpha(0.5)
+            plt.xlabel("Elapsed Time (sec)")
+            plt.ylabel("Counts Per Day")
+            plt.title('Initial estimate (U-chain) [A1*exp(-t/tau)+A2(1-exp(-t/tau))]')
+            plt.show()
+            print("Calculating Chi^2 of estimate:")
+            for k in chi2.keys():
+                print('  %s Chi2 = %.2f/(%d-1) = %.2f'%(k,numpy.sum(chi2[k]),len(chi2[k]), numpy.sum(chi2[k])/(len(chi2[k])-1)))
+        return N0  
+
+
+
     def smart_guess_peaks(self, big_peak_thresh = 0.5, med_peak_thresh = 0.05):
         """
         Tries to guess peaks based on number of peaks, and linear energy scale
@@ -2054,6 +2177,22 @@ periodic_table = {
     'Lr':103
 }
 
+def print_mat(mat):
+    """
+    This prints out a given matrix to STDIO in a pretty format
+    """
+    if sum(mat.shape)-1 == mat.size:
+        # 1D matrix
+        for i in range(mat.size):
+            print('% .3e'%mat[i])
+    else:
+        # 2D
+        for i in range(len(mat[0,:])):
+            s = ''
+            for j in range(len(mat[:,i])):
+                s+='% .3e\t'%mat[i,j]
+            print(s)
+    #print "\n"
 
 def get_isotope_AZ(iso_string):
     """
