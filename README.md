@@ -1,9 +1,9 @@
 # esc_pydan
 
-### To install all packages needed using conda:  
+## To install all packages needed using conda:  
 `conda install -c conda-forge jupyter numpy matplotlib scipy lmfit numdifftools ipywidgets iminuit`
 
-### Useage in Jupyter-Notebook
+## Useage in Jupyter-Notebook
 Starting block to load the necessary and usefull tools
 ```
 from IPython.display import display, HTML
@@ -15,7 +15,7 @@ sys.path.append("/Users/bung/Documents/esc_pydan")
 import pydan
 ```
 
-#### read_esc
+### read_esc
 This class handles reading in run-files from one (or more continued) folder.
 This block prints the run-description file, loads the MCA files,  prints the extent of the run data files, and plots the livetime normalized sum_spectrum.
 ```
@@ -43,7 +43,7 @@ Useful data members:
 `sum_spec`[1d int] = Integrated counts in idata or equivlently data[-1,:]  
 `verbose`bool = Turns on or off a lot of debug and plots (needs refined)  
 
-#### fit_peaks
+### fit_peaks
 This class determines/assigns which peaks are which in the spectrum and can fit the shapes and determine alpha counts per alpha in a U/Th spectrum.
 
 This block takes in the read_esc class data object, tells the fitter which alphas are going to be analyzed. The last line provides peak positions in the sum_spec which is helpful for setting the initial calibration.
@@ -67,7 +67,7 @@ Useful new data-memebers are:
 `channel_energy`[1d MeV] = Channel energy in MeV
 `esc_calib`{'m','b'} = Linear energy model for channel energy
 
-#### fit_chain
+### fit_chain
 This class takes the calibrated data and fits the U/Th chains to it assuming free parameters for NRn222, NRa226, NTh232, eff84, eff62, the initial populations of the relevent long(ish) lived parents and the efficiencies between Po218-Po214 and Po216-Po212+Bi212. 
 The fit is done over 2D energy-time generating a model using the PDFs for the alpha peaks found in fit_peaks. 
 Since Bi212 peak is not well modeled, it is compressed to a single point in the ROI from (8.25, 9.5), this can be adjusted by overwriting the data member `self.Po212_ROI`.
