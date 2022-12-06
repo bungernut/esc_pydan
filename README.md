@@ -2,3 +2,82 @@
 
 ### To install all packages needed using conda:  
 `conda install -c conda-forge jupyter numpy matplotlib scipy lmfit numdifftools ipywidgets iminuit`
+
+### Useage in Jupyter-Notebook
+Starting block to load the necessary and usefull tools
+```
+from IPython.display import display, HTML
+display(HTML("<style>.container { width:100% !important; }</style>"))
+import numpy as np
+import matplotlib.pyplot as plt
+import datetime, pytz, sys
+sys.path.append("/Users/bung/Documents/esc_pydan")
+import pydan
+```
+
+#### read_esc
+This class handles reading in run-files from one (or more continued) folder.
+This block prints the run-description file, loads the MCA files,  prints the extent of the run data files, and plots the livetime normalized sum_spectrum.
+```
+with open('../../ESC_E5/221130E5/221130E5.txt') as f: print(f.read())
+A = pydan.esc_run(run_path="../../ESC_E5/221130E5/")
+print("%s to %s"%(A.istarttime[0],A.iendtime[-1]))
+plt.figure(figsize=(10,4))
+plt.plot(A.data[-1]/(sum(A.ilivetime)/3600./24))
+```
+Runs can be combined by passing a list of directory strings rather than just a string.
+
+Useful data members:  
+`data`[2d int] = counts per channel accumulated since start  
+`idata`[2d int] = counts per channel in interval only  
+`elapsed_time_sec`[1d sec] = seconds since start of run to start of interval  
+`files`[class] = Access to the readchn objects that this data originates from  
+`iendtime`[1d datetime] = End time of each interval  
+`ilivetime`[1d sec] = Livetime reported by the instrument for the interval
+`imidtime`[1d datetime] = The midpoint between istarttime and iendtime for plotting purposes  
+`inum`int = Number of intervals  
+`irealtime`[1d sec] = Time betweeen istarttime and iendtime.  
+`istarttime`[1d datetime] = Time the interval starts  
+`nchan`int = number of energy channels the MCA or scope is binned into  
+`realtime`[1d seconds] = seconds since start of run  
+`sum_spec`[1d int] = Integrated counts in idata or equivlently data[-1,:]  
+`verbose`bool = Turns on or off a lot of debug and plots (needs refined)  
+
+#### fit_peaks
+This class determines/assigns which peaks are which in the spectrum and can fit the shapes and determine alpha counts per alpha in a U/Th spectrum.
+
+This block takes in the read_esc class data object, tells the fitter which alphas are going to be analyzed. The last line provides peak positions in the sum_spec which is helpful for setting the initial calibration.
+```
+B = pydan.fit_peaks(A,verbose=False)
+B.alpha_list=["Po210","Po218","Po214","Po216","Po212"]
+B.initial_find_peaks(threshold=0.01)
+```
+This block sets the initial channel-energy calibration by assigning peaks to certain alphas, then attempts to fit all the peaks in alpha_list to the gauss-laurntzian model with a linear energy scale assumption and known branching for Bi212/Bi212. 
+The fit will recalibrate the energy scale as well. 
+Finally make alpha peak pdfs and then determine the alpha counts per alpha in alpha_list using the probabilitic assignment, so counts are not integers.
+```
+B.linear_energy_fit_multipeak([385, 437, 562],['Po210','Po218','Po214'])
+B.lmfit_peaks()
+B.make_lmfit_pdfs()
+B.compute_alpha_counts()
+```
+
+Useful new data-memebers are:
+`alpha_list`[1d str] = list of alphas in spectrum to include in analysis
+`channel_energy`[1d MeV] = Channel energy in MeV
+`esc_calib`{'m','b'} = Linear energy model for channel energy
+
+#### fit_chain
+This class takes the calibrated data and fits the U/Th chains to it assuming free parameters for NRn222, NRa226, NTh232, eff84, eff62, the initial populations of the relevent long(ish) lived parents and the efficiencies between Po218-Po214 and Po216-Po212+Bi212. 
+The fit is done over 2D energy-time generating a model using the PDFs for the alpha peaks found in fit_peaks. 
+Since Bi212 peak is not well modeled, it is compressed to a single point in the ROI from (8.25, 9.5), this can be adjusted by overwriting the data member `self.Po212_ROI`.
+The code to initialize the object, fit the model, and print the results of migrad is:
+```
+C = pydan.fit_chain(B)
+C.fit2D()
+C.fit2D_out
+```
+
+#### Useage recommendations
+For now I think the best nomenclature is to make the initial read_esc object some simple name like `GC` for "getter cold". 
+The peak_fit object is the same name with `P` so `GCP`, and the fit_chain object adds `C` so `GCPC`.
