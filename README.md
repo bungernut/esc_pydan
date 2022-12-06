@@ -70,8 +70,8 @@ Useful new data-memebers are:
 ### fit_chain
 This class takes the calibrated data and fits the U/Th chains to it assuming free parameters for NRn222, NRa226, NTh232, eff84, eff62, the initial populations of the relevent long(ish) lived parents and the efficiencies between Po218-Po214 and Po216-Po212+Bi212. 
 The fit is done over 2D energy-time generating a model using the PDFs for the alpha peaks found in fit_peaks. 
-Since Bi212 peak is not well modeled, it is compressed to a single point in the ROI from (8.25, 9.5), this can be adjusted by overwriting the data member `self.Po212_ROI`.
-The code to initialize the object, fit the model, and print the results of migrad is:
+Since Po212 peak is not well modeled, it is compressed to a single point per interval in the ROI from (8.25, 9.5) in the data and model for the fit, this ROI can be adjusted by overwriting the data member `self.Po212_ROI` before running the fit.
+The code to initialize the object, fit the model to the data, and print the results of migrad is:
 ```
 C = pydan.fit_chain(B)
 C.fit2D()
