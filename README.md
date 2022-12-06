@@ -52,7 +52,7 @@ B = pydan.fit_peaks(A,verbose=False)
 B.alpha_list=["Po210","Po218","Po214","Po216","Po212"]
 B.initial_find_peaks(threshold=0.01)
 ```
-This block sets the initial channel-energy calibration by assigning peaks to certain alphas, then attempts to fit all the peaks in alpha_list to the gauss-laurntzian model with a linear energy scale assumption and known branching for Bi212/Bi212. 
+This block sets the initial channel-energy calibration by assigning peaks to certain alphas, then attempts to fit all the peaks in alpha_list to the gauss-laurntzian model with a linear energy scale assumption and known branching for Po212/Bi212. 
 The fit will recalibrate the energy scale as well. 
 Finally make alpha peak pdfs and then determine the alpha counts per alpha in alpha_list using the probabilitic assignment, so counts are not integers.
 ```
