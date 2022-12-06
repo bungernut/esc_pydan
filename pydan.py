@@ -1,15 +1,9 @@
 import os
-from xml.etree.ElementTree import QName
 import numpy
 import datetime
 import math
 import scipy
-from scipy.optimize.moduleTNC import minimize
-from scipy.optimize import minimize_scalar
-import scipy.stats
-import scipy.signal
 import scipy.optimize
-import matplotlib
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
@@ -361,11 +355,10 @@ class fit_peaks:
         data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0)
         return self.lmfit_multi_peak_fun(parms) - data
     
-    def lmfit_peaks(self,recalibrate=True):
+    def lmfit_peaks(self, recalibrate=True):
         """
         Need to run multi_peak_fit() first to get initial conditions and also need a ESC calibration
-        This is done with linear_energy_fit_multipoint(), then probably run multi_peak_fit() and 
-        then redo the linear_energy_fit_multipoint() with the fit peaks.
+        This is done with linear_energy_fit_multipoint()
         TODO: Add floating energy scale eventually and ways to toggle various parts of the fit
         TODO: FIX hardcoded Po212 ROI
         """
@@ -662,16 +655,25 @@ class fit_chain:
 
 
     def bin_idata(self):
+        """
+        This function cleans up the idata to fit to our model
+        Removes stuff from Po210 and lower energy
+        Bins together the Po212 ROI into one channel at the peak. 
+        """
         ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
                                             self.channel_energy < self.Po212_ROI[1]))[0]
         _bin_idata = numpy.copy(self.idata)
         _bin_idata[:,ROI] = 0
-        _bin_idata[:,numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.idata[:,ROI],axis=1)
-        _bin_idata[:,:400] = 0
+        _Po212_ROI_loc = numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]
+        _bin_idata[:,_Po212_ROI_loc] = numpy.sum(self.idata[:,ROI], axis=1)
+        _Po210_mask = numpy.logical_not(numpy.logical_and(\
+            self.channel_energy > decay_data['Po210'][0]['energy'],\
+            self.alpha_pdf['Po210'] < 1e-5))
+        _bin_idata[:,_Po210_mask] = 0
         self.idata_binned = _bin_idata
 
 
-    def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .8]):
+    def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .3]):
         fitter = iminuit.Minuit(self.ComputeNLL, IC, name=("NRa","NRn","NTh","eff84","eff62"))
         fitter.errordef = iminuit.Minuit.LIKELIHOOD # Because we're using a NLL
         fitter.limits = [(0,None), (0,None), (0,None), (0.,1.), (0.,1.)]

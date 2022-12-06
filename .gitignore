@@ -3,3 +3,4 @@
 *.pyc
 *.csv
 *.orig
+test_data\*
