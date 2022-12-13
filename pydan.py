@@ -18,8 +18,9 @@ class esc_run:
     It reads them in and populated this.data and this.idata fields
     TODO: combine runs, rebin data, add plots?
     """
-    def __init__(self,run_path=None, verbose=False):
+    def __init__(self,run_path=None, verbose=False, mask_files=[]):
         self.verbose = False
+        self.mask_files = mask_files
         #parse arguments
         if verbose == True:
             print("Setting Verbose = True")
@@ -41,10 +42,6 @@ class esc_run:
             self.sum_spec = self.data[-1]
         else:
             print("No run files specified.")
-        # Fill out constants derived from decay chains in isotopes table
-        #self.get_decay_chains()
-        #self.get_U_chain_matrix()
-        #self.get_Th_chain_matrix()
     
     def combine_runs(self,runs):
         # TODO: if A+B=C. Somhow A.data[-1] is missing and B.idata[-1]
@@ -132,6 +129,10 @@ class esc_run:
         if self.verbose: 
             print("Opening files in dir: %s"%(self.run_path))
         for f in os.listdir(self.run_path):
+            if f in self.mask_files:
+                if self.verbose: 
+                    print("Skipping File - in mask list")
+                continue
             if self.verbose:
                 print(f)
             if f.split('.')[-1] in ['chn','CHN','mca','MCA'] or f.split('.')[-1].isdigit():
