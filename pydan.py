@@ -104,7 +104,8 @@ class esc_run:
                     self.iendtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime))
                     self.imidtime.append(self.files[k].datetime + datetime.timedelta(seconds=self.files[k].realtime/2.))
                 elif self.files[k].ftype=="Ortec":  
-                    # TODO: This has not been tested!
+                    print("Do not use this for ortec files!")
+                    # TODO: This has not been tested! And WRONG! idata should not subtract from prev run
                     self.data[i,:] = self.files[k].data
                     self.idata[i,:] = self.data[i,:] - self.data[i-1,:]
                     self.ilivetime[i] = self.files[k].livetime - self.livetime[i-1]
@@ -165,8 +166,10 @@ class esc_run:
         self.istarttime = []
         self.iendtime = []
         self.imidtime = []
+        self.ifilename = []
         # Get the data for the run files, this sort puts them in order of acquisition (hopefully)!!!
         for i,k in enumerate(sorted(self.files.keys())):
+            self.ifilename.append(k)
             self.livetime[i] = self.files[k].livetime
             self.realtime[i] = self.files[k].realtime
             self.istarttime.append(self.files[k].datetime)
@@ -1883,6 +1886,8 @@ class readchn:
             self.parse_ortec(filestream)
         #(self.ftype, self.mca_num, self.segment, self.secs, self.realtime, self.livetime,
         #self.acqtime, self.channoffset, self.nchan)=self.header
+        self.file_mtime = os.path.getmtime(kwargs['file'])
+        self.file_ctime = os.path.getctime(kwargs['file'])
         if self.verbose: self.Print()
     
     def parse_amptek(self, filestream):
@@ -2073,7 +2078,15 @@ decay_data = {
       {'BR':1,'type':'alhpa','energy':7.450*_MeV,'T12':516*_ms,'daughter':None}
     ]
 }
-  
+def decay_lamdba(iso,unit=_s):
+    """
+    Returns the decay constant lambda of the requested isotope
+    The isotope must be in decay_chains.keys()
+    The units are pydan units: _s,_ms,_d,_us, etc.
+    """
+    t12 = decay_data[iso][0]['T12']*unit
+    return ln2/t12
+
 
 periodic_table = {
     'H':1,
