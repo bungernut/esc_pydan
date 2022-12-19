@@ -316,16 +316,13 @@ class fit_peaks:
         print(parms, chi2pdf)
         #return parms,chi2pdf
     
-
+    
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
-        Y = numpy.zeros(self.sum_spec.size)
-        for i,x in enumerate(X):
-            if x>alpha_e:
-                Y[i] = alpha_A * math.exp(-0.5*((x-alpha_e)/gw)**2.)
-            else:
-                Y[i] = alpha_A * (lw/2.)**2./((x-alpha_e)**2.+(lw/2.)**2.)
-            if Y[i] < alpha_A*3.0e-5: Y[i] = 0
-            if Y[i] < 1.0e-4: Y[i] = 0
+        Y = numpy.zeros(X.size)
+        mask_gaus = numpy.where(X > alpha_e)
+        mask_lorn = numpy.where(X <= alpha_e)
+        Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
+        Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
         return Y
 
 
