@@ -4,6 +4,7 @@ import datetime
 import math
 import scipy
 import scipy.optimize
+import scipy.signal
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
