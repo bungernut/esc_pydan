@@ -16,9 +16,8 @@ class esc_run:
     This handles a set of ESC files associeated with an ESC run
     It opens all files associeated with the run if you give it a zip file or directory
     It reads them in and populated this.data and this.idata fields
-    TODO: combine runs, rebin data, add plots?
     """
-    def __init__(self,run_path=None, verbose=False, mask_files=[]):
+    def __init__(self, run_path=None, verbose=False, mask_files=[]):
         self.verbose = False
         self.mask_files = mask_files
         #parse arguments
@@ -32,7 +31,7 @@ class esc_run:
             self.open_runfiles(fp=self.run_path)
             #use the last spectrum as the sum spectra as a default
             self.sum_spec = self.data[-1]
-        if type(run_path) == list:
+        elif type(run_path) == list:
             self.run_path = run_path
             # The assumption is a list of run paths that should be appended
             runs = []
@@ -218,6 +217,21 @@ class esc_run:
             print('good')
 
 
+class esc_run_scope:
+    """
+    This class will read the scope files and make a MCA like object like ESC_RUN
+    that the analysis can use
+    """
+    def __init__(self, run_path, run_start_dt, run_end_dt, bin_width_td, discard_rem=True):
+        self.run_path = run_path
+        self.run_time = run_end_dt - run_start_dt
+        # this determines the number of bins down to the integer interval
+        self.bin_width = bin_width_td
+        self.nbins = self.run_time//bin_width_td
+        ls = os.listdir(run_path)
+        for f in ls:
+            if f.split('.')[-1].lower() != 'tdms': continue
+            A =  
 
 
 class fit_peaks:
@@ -948,881 +962,6 @@ class fit_chain:
         self.Th_chain_lambdas = decay_chain_lambdas
 
 
-
-class sim_esc:
-    """
-    Creates simulated data for an ESC run
-
-    pydan.eim_esc(N0_U = [1e7,0], N0_Th=[1e4,10,0], eff_drift = 0.80, dt=3600, inum=350, livetime_var = True, 
-                 N0Po210=1e6, nchan=1024, esc_cal=[61.234, -10.123], t0 = datetime.datetime(2021,9,10,11,12,13)
-    Initial conditions:
-    N0_U = [Ra226, Rn222]
-    N0_Th = [Th228, Ra224, Rn220]
-    eff_drift = drift efficiency for ions
-    dt = interval times per spectrum
-    inum = number of intervals
-    livetime_var = toggle if livetimes should be slightly random
-    N0Po210 = diode Po210 accumulation
-    nchan = number of channels in a spectra
-    esc_cal = used to determine the energy of a channel in MeV
-    t0 = calendar time for the simulated events
-
-    """
-    def __init__(self, N0_U = [1e7,0], N0_Th=[1e4,10,0], eff_drift = 0.80, dt=3600, inum=350, livetime_var = True, 
-                 N0Po210=1e6, nchan=1024, esc_cal=[61.234, -10.123], t0 = datetime.datetime(2021,9,10,11,12,13)):
-        self.inum = inum
-        self.N0_U = N0_U
-        self.N0_Th = N0_Th
-        self.N0Po210 = int(N0Po210)
-        self.eff_drift = eff_drift
-        self.dt = dt
-        self.nchan = nchan
-        self.esc_cal = esc_cal
-        self.chn_ene = numpy.arange(0,nchan)*esc_cal[0] + esc_cal[1]
-        self.idata = numpy.zeros((inum, nchan))
-        self.ilivetime = numpy.ones(inum)*dt - livetime_var*numpy.abs(numpy.random.normal(0,1,inum))
-        self.irealtime = numpy.ones(inum)*dt
-        self.realtime = (numpy.arange(inum)+1)*dt
-        # self.livetime = peak_fits.livetime
-        # self.ilivetime = peak_fits.ilivetime
-        # self.realtime = peak_fits.realtime
-        # self.irealtime = peak_fits.irealtime
-        # self.elapsed_time_sec = peak_fits.elapsed_time_sec
-        # self.istarttime = peak_fits.istarttime
-        # self.iendtime = peak_fits.iendtime
-        # self.imidtime = peak_fits.imidtime
-        # self.nchan = peak_fits.nchan
-        # self.inum = peak_fits.inum
-        # self.sum_spec = peak_fits.sum_spec
-        # self.alpha_list = peak_fits.alpha_list
-        # self.esc_calib = peak_fits.esc_calib
-        # self.alpha_mask = peak_fits.alpha_mask
-        # self.alpha_pdf = peak_fits.alpha_pdf
-        # self.alpha_counts = peak_fits.alpha_counts
-        # self.alpha_cph = peak_fits.alpha_cph
-        # self.alpha_cps = peak_fits.alpha_cps
-
-    def approx_binomial(self, n, p, size=None):
-        gaussian = numpy.random.normal(n*p, numpy.sqrt(n*p*(1-p)), size=size)
-        # Add the continuity correction to sample at the midpoint of each integral bin.
-        gaussian += 0.5
-        if size is not None:
-            binomial = gaussian.astype(numpy.int64)
-        else:
-            # scalar
-            binomial = int(gaussian)
-        return binomial
-
-    def build_spectra(self,f=60):
-        """
-        f is a reduction factor for interval time dt.
-        nominal value of 60 means a simulation is run once a min for a 1 hour dt. 
-        """
-        ed = self.eff_drift
-        mca = numpy.zeros((self.inum,self.nchan))
-        N0_U = numpy.array([self.N0_U[0], self.N0_U[1], 0,0,0,0, self.N0Po210], dtype=numpy.int64)
-        self.U_chain = ['Ra226', 'Rn222', 'Po218', 'Pb214', 'Bi214', 'Po214', 'Po210']
-        U_A = numpy.array([
-              ln2/(decay_data['Ra226'][0]['T12']),
-              ln2/(decay_data['Rn222'][0]['T12']),
-              ln2/(decay_data['Po218'][0]['T12']),
-              ln2/(decay_data['Pb214'][0]['T12']),
-              ln2/(decay_data['Bi214'][0]['T12']),
-              ln2/(decay_data['Po214'][0]['T12']),
-              ln2/(decay_data['Po210'][0]['T12'])
-              ])
-        N0_Th = numpy.array([self.N0_Th[0], self.N0_Th[1], self.N0_Th[2], 0,0,0], dtype=numpy.int64)  
-        self.Th_chain = ['Th228', 'Ra224', 'Rn220', 'Po216', 'Pb212', 'Bi212']
-        Th_A = numpy.array([
-               ln2/(decay_data['Th228'][0]['T12']),
-               ln2/(decay_data['Ra224'][0]['T12']),
-               ln2/(decay_data['Rn220'][0]['T12']),
-               ln2/(decay_data['Po216'][0]['T12']),
-               ln2/(decay_data['Pb212'][0]['T12']),
-               ln2/(decay_data['Bi212'][0]['T12'])
-               ])
-        N_U = numpy.zeros((self.inum,7), dtype=numpy.int64)
-        N_U[0,:] = N0_U
-        iN_U = numpy.zeros((self.inum,7), dtype=numpy.int64)
-        N_Th = numpy.zeros((self.inum,6), dtype=numpy.int64)
-        N_Th[0,:] = N0_Th
-        iN_Th = numpy.zeros((self.inum,6), dtype=numpy.int64)
-        dN_U = numpy.zeros(7, dtype=numpy.int64)
-        dN_Th = numpy.zeros(6, dtype=numpy.int64)
-        for i in range(self.inum):
-            for t in range(int(self.dt/f)):
-                # Uranium
-                dN_U[:] = 0
-                for d in range(7):
-                    if N_U[i,d] > int(1e9):
-                        dN_U[d] = self.approx_binomial(N_U[i,d],min(U_A[d]*f,1))
-                    else:
-                        dN_U[d] = numpy.random.binomial(N_U[i,d],min(U_A[d]*f,1))
-                N_U[i,:] -= dN_U
-                iN_U[i,:] += dN_U
-                dN_U[-1]=0
-                N_U[i,:] += numpy.roll(dN_U,1)
-                # Thorium
-                dN_Th[:] = 0
-                for d in range(6):
-                    if N_Th[i,d] > int(1e9):
-                        dN_Th[d] = self.approx_binomial(N_Th[i,d],min(Th_A[d]*f,1))
-                    else:
-                        dN_Th[d] = numpy.random.binomial(N_Th[i,d],min(Th_A[d]*f,1))
-                N_Th[i,:] -= dN_Th
-                iN_Th[i,:] += dN_Th
-                dN_Th[-1]=0
-                N_Th[i,:] += numpy.roll(dN_Th,1)
-            if(i+1<self.inum):
-                N_U[i+1,:] = N_U[i,:]
-                N_Th[i+1,:] = N_Th[i,:]
-
-        self.Nt_U = N_U
-        self.dNt_U = iN_U
-        self.Nt_Th = N_Th
-        self.dNt_Th = iN_Th
-
-
-    def diode_out(self, alpha_energy):
-        # Diode properties
-        h = 0.56 #um - dead layer thickness
-        dEdX = 0.11  #MeV/um (energy loss per distance traveled in the diode)
-        gauss_sigma = 0.009 # Energy resolution of the detector
-        # Choose a random direction for the alpha particle in spherical coordinates
-        theta = numpy.random.random() 
-        if theta >= 0.5: # does the alpha go into the diode or away from it??
-            return 0
-        phi = numpy.acos(2.*numpy.random.random() - 1.)
-        #The length the track is in the silicone
-        L = alpha_energy/dEdX
-        # the dead layer wont make detectable energy
-        L_dead = h/math.sin(phi)
-        #Energy remaining to deposit in active layer
-        E_dep = (L-L_dead)*dEdX
-        # Smear the energy deposit by gaussian energy resolution
-        E_dep_smear = numpy.random.normal(E_dep,gauss_sigma,1)[0]
-        return int(math.floor((E_dep_smear*self.esc_cal[0]-self.esc_cal[1])))
-                
-
-
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-#                                                            JUNK
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-#                                                            JUNK
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-#                                                            JUNK
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-class junk:
-    def __init__(self):
-        pass
-    
-    def initial_conditions_input(self, N0_vec_U, N0_vec_Th=None):
-        """
-        N0_vec_U = numpy.array([1e7,0,0,0,0,0]) # Ra226, Rn222, Po218, Pb214, Bi214, Po214
-        N0_vec_Th = numpy.array([1e4,10,0,0,0,0,0]) # Th228, Ra224, Rn220, Po216, Pb212, Bi212+Po212, Pb208
-        """
-        t = [(self.imidtime[i]-self.imidtime[0]).total_seconds() for i in range(self.inum)]
-        Nt_U = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
-                            self.U_chain_evector, numpy.diag(numpy.exp(self.U_chain_evalue*t))), 
-                            numpy.linalg.inv(self.U_chain_evector)),
-                            n0)
-        N_U = numpy.array([Nt_U(i,N0_vec_U) for i in t])
-        A_U = numpy.dot(N_U,numpy.flip(numpy.diag(-self.U_chain_evalue)))
-        if N0_vec_Th != None:
-            Nt_Th = lambda t,n0: numpy.dot(numpy.dot(numpy.dot(
-                                self.Th_chain_evector, numpy.diag(numpy.exp(self.Th_chain_evalue*t))), 
-                                numpy.linalg.inv(self.Th_chain_evector)),
-                                n0)   
-            N_Th = numpy.array([Nt_Th(i,N0_vec_Th) for i in t])
-            A_Th = numpy.dot(N_Th,numpy.flip(numpy.diag(-self.Th_chain_evalue)))
-        
-        plt.subplots(2,2,figsize=(10,8))
-        plt.subplot(2,2,1)
-        plt.plot(t,self.alpha_cps['Po218'],'.')
-        plt.plot(t,A_U[:,2],label='Po218')
-        plt.title('Po218')
-        plt.ylabel('Activity (cps)')
-        plt.subplot(2,2,2)
-        plt.plot(t,self.alpha_cps['Po214'],'.')
-        plt.plot(t,A_U[:,5],label='Po214')
-        plt.title('Po214')
-        plt.subplot(2,2,3)
-        plt.plot(t,self.alpha_cps['Po216'],'.')
-        if N0_vec_Th != None: plt.plot(t,A_Th[:,3],label='Po216')
-        plt.title('Po216')
-        plt.ylabel('Activity (cps)')
-        plt.xlabel('Interval')
-        plt.subplot(2,2,4)
-        plt.plot(t,self.alpha_cps['Po212'],'.')
-        if N0_vec_Th != None: plt.plot(t,A_Th[:,5]*4.0,label='Bo212')
-        plt.title('Po212+Bi212')
-        plt.xlabel('Interval')
-        plt.tight_layout()
-
-    def fit_U_chain(self, custom_eff = None):
-        """
-        Fit on U chain, with floating parameters for Ra226, Rn222, Po218, Pb214, Bi214.
-        If no optional arguments are given this fits the counts only.
-        custom_eff = tuple of efficiencies to use for (drift, charge_fraction, diode)
-        if you want to float any of these values then append boolians in same order, 
-        so len(custom_eff) must be either 3 or 6. 
-        """
-        # Calculate the initial values from a simple model
-        N0_initial = self.initial_conditions_estimate_U()
-        # Initialize lmfit parameters
-        parms = lmfit.Parameters()
-        for i,a in enumerate(self.decay_chain_U):
-            if a['decay'] in ['Po214','Pb210']:
-                continue
-                #parms.add(a['decay'], value=0, vary=False, min=0.)
-            else:
-                parms.add(a['decay'], value=N0_initial[i], vary=True, min=0.)
-        if custom_eff != None:
-            if len(custom_eff) == 3:
-                parms.add('drift_eff', value = custom_eff[0], vary=False)
-                parms.add('charge_eff', value = custom_eff[1], vary=False)
-                parms.add('diode_eff', value = custom_eff[2], vary=False)
-            elif len(custom_eff) == 6:
-                parms.add('drift_eff', value = custom_eff[0], vary = custom_eff[3], min = .01)
-                parms.add('charge_eff', value = custom_eff[1], vary = custom_eff[4], min = .01)
-                parms.add('diode_eff', value = custom_eff[2], vary = custom_eff[5], min = .01)
-            else:
-                #print "unknown parameter: ", custom_eff
-                pass
-        result = lmfit.minimize(self.chi2_parms, parms, nan_policy='omit')
-        #final = self.alpha_counts[alpha] + result.residual
-        lmfit.report_fit(parms)
-
-
-    def chi2_parms(self, parms):
-        """
-        This is used as a function to minimize, chi^2
-        """
-        N0 = []
-        # Unpack values from parms
-        for i,a in enumerate(self.decay_chain_U):
-            if a['decay'] in parms.keys():
-                N0.append(parms[a['decay']].value)
-            else:
-                N0.append(0)
-        # Get # alphas from model and initial conditions guess
-        model = self.U_chain_rate(N0)
-        # Calculate chi2 for data (Uranium chain)
-        chi2 = {}
-        chi2_test = numpy.array([])
-        chi2_tot = 0
-        for alpha in ['Po214','Po218']:
-            for i,a in enumerate(self.decay_chain_U):
-                if self.decay_chain_U[i]['decay'] == alpha:
-                    ialpha = i
-                    break
-            chi2[alpha] = (model[ialpha] - self.alpha_counts[alpha]) / (model[ialpha])**.5
-            chi2_tot += numpy.sum((model[ialpha] - self.alpha_counts[alpha]) / (model[ialpha])**.5)
-            chi2_test = numpy.append(chi2_test,(model[ialpha] - self.alpha_counts[alpha]) / (model[ialpha])**.5)
-        #print(chi2)
-        print(chi2_tot)
-        return chi2_test
-
-    def initial_conditions_estimate_U(self):
-        """
-        Guesses the initial concentrations of Rn222, Ra226 based on alpha counts without fitting.
-        Alpha counting needs to be performed before this step!
-        This uses a guess of count_eff_U to relate data to the number of actual atoms in the system.
-        """
-        # Fit a naive function of exponential decay and exponential growth p1*exp(-lt)+p2(1-exp(-lt))
-        fun = lambda t,Rn0,Ra0: Rn0*numpy.exp(-t*ln2/decay_data['Rn222'][0]['T12']) + Ra0*(1-numpy.exp(-t*ln2/decay_data['Ra226'][0]['T12']))
-        popt,pcov = scipy.optimize.curve_fit(fun, self.elapsed_time_sec, self.alpha_cps['Po218'])
-        # Orginize the return into an array of inital values
-        N0 = numpy.zeros(len(self.decay_chain_U))
-        for i,alpha in enumerate(self.decay_chain_U):
-            if alpha['decay'] == 'Rn222':
-                if popt[0]>0:
-                    N0[i] = popt[0]/(3600.*24.) / (ln2/alpha['T12'])
-            if alpha['decay'] == 'Ra226':
-                if popt[1]>0:
-                    N0[i] = popt[1]/(3600.*24.) / (ln2/alpha['T12'])
-        # Tons of verbose output !!!!!!
-        if self.verbose:
-            print("initial_conditions_estimate_U:")
-            print(" Fit Rn0*exp(-t/tau)+Ra0*(1-exp(-t/tau) to Po218")
-            print("  Rn0 = %.2e Bq"%popt[0])
-            print("  Ra0 = %.2e Bq"%popt[1])
-            print(" bin_width ~ %d sec"%self.irealtime[0])
-            print(" CovMatrix = ", pcov)
-            if min(popt)<0:
-                print(" Setting negative fit values to zero")
-            print(" Initial guess populations is (in atoms):")
-            for i,alpha in enumerate(self.decay_chain_U):
-                print("   %s: %d,%.2e dpd"%(alpha['decay'],N0[i],N0[i]*ln2/(decay_data[alpha['decay']][0]['T12']/3600./24.)))
-            leg = []
-            model = self.U_chain_rate(N0)
-            chi2 = {}
-            for alpha in self.alpha_counts.keys():
-                if alpha in ['Po210','Po212','Po216']: continue
-                for i,a in enumerate(self.decay_chain_U):
-                    if a['decay'] == alpha:
-                        ialpha = i
-                        break
-                #yerror = numpy.zeros((2,self.inum))
-                #tmp = scipy.stats.poisson.interval(0.682,self.alpha_counts[alpha])
-                #yerror[0,:] = numpy.array(self.alpha_counts[alpha]) - tmp[0]
-                #yerror[1,:] = tmp[1] - numpy.array(self.alpha_counts[alpha])
-                plt.plot(self.elapsed_time_sec, self.alpha_counts[alpha], 'o', label='%s data'%alpha)
-                leg.append('%s data'%alpha)
-                plt.plot(self.elapsed_time_sec, model[ialpha], label='%s model'%alpha)
-                leg.append('%s fit'%alpha)
-                chi2[alpha] = (self.alpha_counts[alpha] - model[ialpha])**2. / model[ialpha]
-            leg = plt.legend(loc=1, borderaxespad=0.)
-            leg.get_frame().set_alpha(0.5)
-            plt.xlabel("Elapsed Time (sec)")
-            plt.ylabel("Counts Per Day")
-            plt.title('Initial estimate (U-chain) [A1*exp(-t/tau)+A2(1-exp(-t/tau))]')
-            plt.show()
-            print("Calculating Chi^2 of estimate:")
-            for k in chi2.keys():
-                print('  %s Chi2 = %.2f/(%d-1) = %.2f'%(k,numpy.sum(chi2[k]),len(chi2[k]), numpy.sum(chi2[k])/(len(chi2[k])-1)))
-        return N0  
-
-
-
-    def smart_guess_peaks(self, big_peak_thresh = 0.5, med_peak_thresh = 0.05):
-        """
-        Tries to guess peaks based on number of peaks, and linear energy scale
-        smart guess starts by assuming U238 spectrum...
-        """
-        parms = None
-
-        big_peak_h = big_peak_thresh * max(self.sum_spec)
-        med_peak_h = med_peak_thresh * max(self.sum_spec)
-        big_peaks, med_peaks = [], []
-        peaks_ordered = []
-        if self.verbose: 
-            print("PeakPos\tHeight\tLorenzW\tGaussW")
-        for p0 in self.initial_peaks:
-            p0l,p0g = self.guess_sigmas(p0)
-            if self.verbose:
-                print("%d\t%d\t%s\t%s"%(p0,self.sum_spec[p0],p0l,p0g))
-            if None in (p0l,p0g):
-                continue
-            # Sometimes the first peak in an uncropped spectrum is the betas.
-            # This has a radically different shape than the other peaks
-            if (p0g > 1.5*p0l and self.sum_spec[p0] > med_peak_h) or p0g > 8.:
-                print("SMRT GUESS: Peak at %d likley beta! Skipping it"%p0)
-                continue
-            peaks_ordered.append((p0,self.sum_spec[p0]))
-            if self.sum_spec[p0] >= big_peak_h:
-                big_peaks.append(p0)
-            if self.sum_spec[p0] >= med_peak_h and self.sum_spec[p0] < big_peak_h:
-                med_peaks.append((p0,self.sum_spec[p0]))
-        big_peaks.sort()
-        med_peaks.sort()
-        peaks_ordered.sort(key=lambda k: k[1], reverse=True)
-        if self.verbose: print("Big Peaks = ", big_peaks)
-        if self.verbose: print("Med Peaks",med_peaks)
-        if self.verbose: print("Peaks Ordered",peaks_ordered)
-        print(peaks_ordered[0][0])
-        
-        if len(big_peaks)+len(med_peaks) >= 3:
-            # Lets try taking the biggest 3 peaks and assume the spectrum is U238
-            parms,chi2pdf = self.linear_energy_fit([peaks_ordered[0][0],peaks_ordered[1][0],peaks_ordered[2][0]],
-                                                   ['Po210','Po218','Po214'])
-            if self.verbose: print(parms,chi2pdf)
-
-        if len(big_peaks)+len(med_peaks) == 2:
-            # Lets assume the peaks are Po214 and Po218 I guess
-            parms,chi2pdf = self.linear_energy_fit([peaks_ordered[0][0],peaks_ordered[1][0]],['Po218','Po214'])
-            if self.verbose: print(parms,chi2pdf)
-
-        if parms == None:
-            print("SMRT GUESS is not smart enough to figure this out, yet")
-
-        print("Parms",parms)
-        if parms != None: # and chi2pdf < 1:
-            print("SMRT GUESS: going with this calibration")
-            chns = numpy.arange(0,self.sum_spec.size)
-            # This is just for makeing a plot
-            if self.verbose:
-                plt.subplot(2,1,1)
-                plt.plot(self.sum_spec)
-                plt.xlim(0,self.sum_spec.size)
-                plt.xlabel('Channel #')
-                plt.ylabel('Counts')
-
-                plt.title('Linear Energy Fit y=%0.3fx+%0.3f'%(parms[0],parms[1]))
-                plt.subplot(2,1,2)
-                for i,alpha in enumerate(self.alpha_list):
-                    x = decays[alpha][0]['energy']
-                    y = max(self.sum_spec)
-                    plt.text(x,y,alpha,rotation='vertical')
-                    plt.vlines(x,0,max(self.sum_spec),colors='g',linestyles='dashed',label=alpha)
-                x = (chns - parms[1])/parms[0]
-                plt.plot(x,self.sum_spec)
-                plt.xlim(4,10)
-                plt.title('Smart Guess Peaks')
-                plt.xlabel('Energy (MeV)')
-                plt.ylabel('Counts')
-                plt.show()
-                
-            # Save parameters and calibrated channel energy array to self
-            self.energy_parms = parms
-            self.chn_energy   = (chns - parms[1])/parms[0]
-            self.energy_parms_chi2pfd = chi2pdf
-            self.smart_peaks  = {}
-            for alpha in self.alpha_list:
-                #print alpha,decays[alpha][0]
-                self.smart_peaks[alpha] = (int(numpy.polyval(self.energy_parms,decays[alpha][0]['energy'])))
-    
-    
-    def smart_fit_peaks(self):
-        """
-        Rather than fit all the peaks which initial_find_peaks finds, use the smart_guess_peaks
-        to fit the peaks that correspond to alphas
-        """
-        ## TODO: THE RESOLUTION IS PROBABLY NOT INDEPENDENT! Make methos w/ single resolution parm?
-        alpha_peak_chns = []
-        self.alpha_fit_parameters = {} # Try to orginize the fit into a list of dict objects
-        for alpha in self.alpha_list:  #TODO: THIS FITS ALL ALPHAS?!?!
-            print(decays[alpha][0])
-            #alpha_peak_chns.append(int(numpy.polyval(self.energy_parms,decays[alpha][0]['energy'])))
-            self.alpha_fit_parameters[alpha] = []
-        #print "Chn peaks:",alpha_peak_chns
-        self.smart_parameters  = []
-        self.smart_param_bounds = []
-        #for i,p in enumerate(alpha_peak_chns):
-        for alpha in self.alpha_list:
-            peak_chn = self.smart_peaks[alpha]
-            lw,gw = self.guess_sigmas(peak_chn)
-            amplitude = self.sum_spec[peak_chn]
-            self.smart_parameters += [amplitude, peak_chn, gw, lw]
-            #self.sum_spec
-            self.smart_param_bounds += [(amplitude*0.5,amplitude*1.25), (peak_chn-1.,peak_chn+1.), (gw*0.5,gw*2.),(lw*0.5,lw*2.0)]
-        print('Initials:', self.smart_parameters)
-    
-        # SCIPY Method
-        self.smart_fit_result = scipy.optimize.minimize(self.multi_peak_nll,self.smart_parameters,method='L-BFGS-B',
-                bounds=self.smart_param_bounds,tol=0.0005,options={'disp':True})
-        
-        #print self.smart_fit_result
-        for i,alpha in enumerate(self.alpha_list):
-            self.alpha_fit_parameters[alpha] = self.smart_fit_result.x[i*4:i*4+4]
-            print("initial:",self.smart_parameters[i*4:i*4+4])
-            print("Fit:    ",self.smart_fit_result.x[i*4:i*4+4])
-        
-        # Make PDF of peaks
-        if self.verbose: print("Making PDF's of fit peaks")
-        self.peak_pdfs = {}
-        for ia,alpha in enumerate(self.alpha_fit_parameters.keys()):
-            self.peak_pdfs[alpha] = self.fitfun_gauss_lorentz(self.alpha_fit_parameters[alpha])
-
-        # We dont want to use the tails too much in assigning peaks, so small tails are zeroed
-        for alpha in self.peak_pdfs.keys():
-            pdf = self.peak_pdfs[alpha]
-            pdf[pdf/pdf.max() < 1.e-4] = 0
-            self.peak_pdfs[alpha] = pdf
-             
-        if self.verbose:
-            print("SMRT FIT PARAMETERS:")
-            print(self.smart_fit_result)
-            plt.plot(self.sum_spec)
-            leg = []
-            for alpha in self.peak_pdfs.keys():
-                plt.plot(self.peak_pdfs[alpha])
-                leg.append(alpha)
-            plt.legend(['data']+leg)
-            plt.title('Smart Fit Peaks')
-            plt.xlabel('Channel #')
-            plt.yscale('log')
-            plt.show()
-
-      
-    def initial_fit_peaks(self):
-        """
-        Fits peaks based on initial position guess (initial_find_peaks)
-        Performs NLL minimization based on model of sum of gauss_lorentz
-        """
-        #parameter_order ['Amp','Center','Gaus','Lorentz']
-        self.initial_parameters  = []
-        self.initial_param_bounds = []
-        #self.par_initial = []
-        #self.par_bounds  = []
-        for i,p in enumerate(self.initial_peaks):
-            lw,gw = self.guess_sigmas(p)
-            amplitude = self.sum_spec[p]
-            if 'gsig' in self.esc_initials.keys():
-                gsig = self.esc_initials['gsig']
-            else: gsig = gw
-            if 'lsig' in self.esc_initials.keys():
-                lsig = self.esc_initials['lsig']
-            else: lsig = lw
-            self.initial_parameters += [amplitude, p, gsig, lsig]
-            self.sum_spec
-            self.initial_param_bounds += [(.25*p,2.*p), (p-1.,p+1.), (lw*0.5,gw*2.0),(lw*0.5,lw*2.0)]
-        print('Initials:', self.initial_parameters)
-        self.ret1 = scipy.optimize.minimize(self.multi_peak_nll,self.initial_parameters,method='L-BFGS-B',
-                bounds=self.initial_param_bounds,tol=0.000005,options={'disp':True})
-        #self.ret1 = scipy.optimize.minimize(self.multi_peak_nll,self.initial_parameters,method='BFGS',options={'disp':True})
-        #self.ret1 = scipy.optimize.minimize(self.multi_peak_nll,self.initial_parameters,options={'disp':True})
-    
-    
-    def peak_assign_manual(self, iso1, chn1, iso2, chn2): #Po210=None, Po212=None, Po214=None, Po216=None, Po218=None
-        """
-        This requires four arguments, (isotope1, channel1, isotope2, channel2) to set the energy scale
-        Isotopes needs to be one of ['Po210','Po212','Po214','Po216','Po218']
-        """
-        print("User setting peak positions/energy scale:")
-        parms,chi2pdf = self.linear_energy_fit([chn1,chn2],[iso1,iso2])
-        if self.verbose: print(parms,chi2pdf)
-        # Save parameters and calibrated channel energy array to self
-        chns = numpy.arange(0,self.sum_spec.size)
-        # This is just for makeing a plot
-        if self.verbose:
-            plt.subplot(2,1,1)
-            plt.plot(self.sum_spec)
-            plt.xlim(0,self.sum_spec.size)
-            plt.xlabel('Channel #')
-            plt.ylabel('Counts')
-
-            plt.title('Linear Energy Fit y=%0.3fx+%0.3f'%(parms[0],parms[1]))
-            plt.subplot(2,1,2)
-            for i,alpha in enumerate(self.alpha_list):
-                x = decays[alpha][0]['energy']
-                y = max(self.sum_spec)
-                plt.text(x,y,alpha,rotation='vertical')
-                plt.vlines(x,0,max(self.sum_spec),colors='g',linestyles='dashed',label=alpha)
-            x = (chns - parms[1])/parms[0]
-            plt.plot(x,self.sum_spec)
-            plt.xlim(4,10)
-            plt.title('Smart Guess Peaks')
-            plt.xlabel('Energy (MeV)')
-            plt.ylabel('Counts')
-            plt.show()
-        self.energy_parms = parms
-        self.chn_energy   = (chns - parms[1])/parms[0]
-        self.energy_parms_chi2pfd = chi2pdf
-        self.smart_peaks  = {}
-        for alpha in self.alpha_list:
-            print(alpha,decays[alpha][0])
-            self.smart_peaks[alpha] = (int(numpy.polyval(self.energy_parms,decays[alpha][0]['energy'])))
-        print("PEAK_ASSIGN_MANUAL: going with this calibration")
-
-
-    def fit_peaks_lmfit(self, float_all = False):
-        """
-        Fits peak shape based on initial alpha peak position guesses.
-        Uses LMFIT package to improve the way variables are correlated in fit. 
-        LMFIT uses least-squares fitting technique. This function needs peak
-        assignment to be done before it can run (uses self.alpha_peaks attribute).
-        
-        float_all=<bool> (optional) determines if each peak get to float the gauss/lorentz widths.
-        """
-        method_start_time = datetime.datetime.now()
-        # NOTE: This function added crap to multi_peak_spec, so if you delete this
-        # method, clean that up too!!
-        # Trying to get a good idea of peak widths for initial values
-        val_gaus = []
-        val_laur = []
-        val_height = []
-        for alpha in self.alpha_list:
-            lw, gw = self.guess_sigmas(self.smart_peaks[alpha])
-            if None in (lw,gw): lw,gw = 10.,2.
-            val_gaus.append(gw)
-            val_laur.append(lw)
-            val_height.append(self.sum_spec[self.smart_peaks[alpha]])
-        gaus = val_gaus[val_height.index(max(val_height))]
-        laur = val_laur[val_height.index(max(val_height))]
-        if self.verbose:
-            print("  Max peak alpha = %s"%self.alpha_list[val_height.index(max(val_height))])
-            print("  Gaussian Width = %.2f"%gaus)
-            print("  Laurentzian w  = %.2f"%laur)
-        peak_fit_parms = lmfit.Parameters()
-        for alpha in self.alpha_list:
-            val_p0 = self.smart_peaks[alpha]
-            min_p0 = max([0, val_p0-5])
-            max_p0 = min([1024, val_p0+5])
-            val_A0 = self.sum_spec[self.smart_peaks[alpha]]
-            peak_fit_parms.add('%s_p0'%alpha, vary=True, value = val_p0, min=min_p0, max=max_p0)
-            peak_fit_parms.add('%s_A0'%alpha, vary=True, value = val_A0, min = 0, max = max([val_A0*1.5,100]))
-            if float_all == True:
-                peak_fit_parms.add('%s_gw'%alpha, vary=True, value = gaus,   min = 1,  max = gaus*2.)
-                peak_fit_parms.add('%s_lw'%alpha, vary=True, value = laur,   min = 1,  max = laur*2.)
-        if float_all == False:
-            peak_fit_parms.add('gw', vary=True, value = gaus,   min = 1,  max = gaus*2.)
-            peak_fit_parms.add('lw', vary=True, value = laur,   min = 1,  max = laur*2.)
-        # The residual function
-        resid = lambda parms: (self.sum_spec - self.multi_peak_spec(parms))**2
-        # The fitting call
-        result = lmfit.minimize(resid, peak_fit_parms)
-        self.peak_fit_parms = {}
-        for alpha in self.alpha_list:
-            if float_all == True:
-                self.peak_fit_parms[alpha] = [
-                    peak_fit_parms['%s_p0'%alpha].value,
-                    peak_fit_parms['%s_A0'%alpha].value,
-                    peak_fit_parms['%s_gw'%alpha].value,
-                    peak_fit_parms['%s_lw'%alpha].value]
-            else:
-                self.peak_fit_parms[alpha] = [
-                    peak_fit_parms['%s_p0'%alpha].value,
-                    peak_fit_parms['%s_A0'%alpha].value,
-                    peak_fit_parms['gw'].value,
-                    peak_fit_parms['lw'].value]
-        self.peak_pdfs = {}
-        for alpha in self.alpha_list:
-            if 'gw' in peak_fit_parms.keys() and 'lw' in peak_fit_parms.keys():
-                peak_par = [peak_fit_parms['%s_A0'%alpha].value, peak_fit_parms['%s_p0'%alpha].value,
-                            peak_fit_parms['gw'].value, peak_fit_parms['lw'].value]
-            else:
-                peak_par = [peak_fit_parms['%s_A0'%alpha].value, peak_fit_parms['%s_p0'%alpha].value,
-                            peak_fit_parms['%s_gw'%alpha].value, peak_fit_parms['%s_lw'%alpha].value]
-            self.peak_pdfs[alpha] = self.fitfun_gauss_lorentz(peak_par)
-        method_end_time = datetime.datetime.now()
-        print("fit_peaks_lmfit took %d sec"%(method_end_time - method_start_time).total_seconds())
-        # Verbose output plus plots
-        if self.verbose:
-            print("fit_peaks_lmfit results:")
-            lmfit.report_fit(peak_fit_parms)
-            # make fit result subplot
-            fig = plt.figure(figsize=(10,10))
-            f_sum = plt.subplot(211)
-            f_sum.plot(self.chn_energy, self.sum_spec, label='sum spec')
-            f_sum.plot(self.chn_energy, self.multi_peak_spec(peak_fit_parms), 'k.', alpha=0.4, label='sum fit')
-            for alpha in self.alpha_list:
-                f_sum.plot(self.chn_energy, self.peak_pdfs[alpha], label='%s fit'%alpha)
-            f_sum.set_xlim(4,10)
-            f_sum.set_yscale('log')
-            f_sum.set_title('Peak Fits')
-            f_sum.set_ylim(bottom=1e-2)
-            f_sum.grid()
-            plt.legend(loc=1, borderaxespad=0.)
-            # make residual subplot
-            f_res = plt.subplot(212)
-            f_res.plot(self.chn_energy, self.sum_spec - self.multi_peak_spec(peak_fit_parms))
-            f_res.set_xlim(4,10)
-            f_res.set_ylabel('Counts')
-            f_res.set_title('Residule')
-            f_res.grid()
-            #final = self.sum_spec + result.residual
-            #plt.plot(self.chn_energy,self.sum_spec)
-            #plt.plot(self.chn_energy,final)
-            plt.show()
-        
-    def brute_force_peaks(self,sig = None, force_fit_zero = False):
-        """
-        Here we take a brute force approach to find what kind of spectrum it can be
-        Take all permutations of significant alpha emitters on the diode and try to fit them
-        """
-        # THIS IS NOT BEING USED RIGHT NOW
-        import itertools
-        #alpha_list = ['Po210','Po214','Po218','Po216','Po212'] #TODO finish adding chains
-        results = []
-        if sig == None: sig = 0.1
-        significant_peaks = []
-        for p0 in self.initial_peaks:
-            if self.sum_spec[p0] >= sig*max(self.sum_spec):
-                significant_peaks.append((p0,self.sum_spec[p0]))
-        print("brute_force_peaks",significant_peaks)
-        alpha_permutations = itertools.combinations(self.alpha_list,len(significant_peaks))
-    
-        if len(significant_peaks) < 3 or force_fit_zero:
-            significant_peaks.append((0,0))
-            significant_peaks.sort(key=lambda k: k[0])
-            force_fit_zero = True
-
-        for permute in alpha_permutations:
-            alphas = list(permute[:])
-            if force_fit_zero:
-                alphas.append('Zero')
-            #print alphas,significant_peaks
-            parms,chi2pdf = self.linear_energy_fit(significant_peaks,alphas)
-            results.append((chi2pdf,parms))
-        results.sort(key=lambda k: k[0])
-        print(results[0])
-        if len(results)>=2:
-            print(results[1])   
-
-        
-    def fit_single_nll(self,alpha,profile=False):
-        """
-        Fits a single alpha over time using minimize NLL method.
-        Specify alpha as a string: 'Po218', etc
-        """
-        ## Does alpha_counts exist? If not no point in continuing...
-        #if not hasattr(self,'alpha_counts'):
-            #print "You need to assign and count alpha_counts before fitting"
-            #return 0
-        for i,a in enumerate(self.decay_chain_U):
-            if a['decay'] == alpha:
-                ialpha = i
-                if self.verbose: print("%s has index %d"%(alpha,i))
-                break
-        
-        N0_initial = self.initial_conditions_estimate_U()
-        N0_bounds  = []
-        for i in N0_initial:
-            N0_bounds.append((0,i*3.))
-        
-        print("Before LL calc...", datetime.datetime.now().strftime('%H:%M:%S'))
-        print("Alpha counts=",numpy.rint(self.alpha_counts[alpha]).astype(int))
-        tmp = self.U_chain_rate(N0_initial)
-        print("Initial Model Counts=",tmp)
-        nll = lambda N0: -numpy.sum( -scipy.stats.poisson.logpmf(numpy.rint(self.alpha_counts[alpha]).astype(int), self.U_chain_rate(N0)[ialpha]) )
-        res = scipy.optimize.minimize(nll, N0_initial, bounds=N0_bounds, method='TNC')#, options={'iprint':0})
-        print("NLL minimization results = ", res)
-        print("After LL calc...", datetime.datetime.now().strftime('%H:%M:%S'))
-        
-        # 1D profile scan of result
-        if profile in self.alpha_list:
-            # Find the ingex of the alpha we're profiling
-            for i,a in enumerate(self.decay_chain_U):
-                if a['decay'] == profile:
-                    palpha = i
-                    if self.verbose: 
-                        print("Profiling over %s w/ index %d"%(profile,i))
-                    break
-            # Make profile
-            if res.x[palpha] > 100:
-                profile_var = numpy.linspace(res.x[palpha]*0.9,res.x[palpha]*1.1,30)
-            else:
-                profile_var = numpy.linspace(0,res.x[palpha]*2.,30)
-            profile_nll = numpy.zeros(profile_var.size)
-            profile_N0 = res.x
-            for i,x in enumerate(profile_var):
-                profile_N0[palpha] = x
-                profile_nll[i] = nll(profile_N0)
-            #print profile_var
-            #print profile_nll
-            plt.plot( profile_var, max(profile_nll) - profile_nll, 'o')
-            plt.title('Profile of %s'%profile)
-            plt.ylabel('NLL - max(NLL)')
-            plt.xlabel('Initial %s atoms'%profile)
-            #print "Close plot to continue..."
-            plt.show()
-        # 2D scan is done by specifying the two alphas to profile over in a list 
-        if type(profile) == type([]):
-            # Find the ingex of the alpha we're profiling
-            n = 10
-            for i,a in enumerate(self.decay_chain_U):
-                if a['decay'] == profile[0]:
-                    palpha1 = i
-                    if self.verbose: print("Profiling over %s w/ index %d"%(profile[0],i))
-                    break
-            for i,a in enumerate(self.decay_chain_U):
-                if a['decay'] == profile[1]:
-                    palpha2 = i
-                    if self.verbose: print("Profiling over %s w/ index %d"%(profile[1],i))
-                    break
-            profile_var1 = numpy.linspace(res.x[palpha1]*0.8,res.x[palpha1]*1.2,n)
-            #profile_var2 = numpy.linspace(res.x[palpha2]*0.9,res.x[palpha2]*1.1,n)
-            profile_var2 = numpy.linspace(-10,10,n)
-            #print "profile1 %d-%d"%(res.x[palpha1]*0.9,res.x[palpha1]*1.1)
-            #print "profile2 %d-%d"%(res.x[palpha2]*0.9,res.x[palpha2]*1.1)
-            profile_nll = numpy.zeros((n,n))
-            profile_N0 = res.x
-            for i,x in enumerate(profile_var1):
-                profile_N0[palpha1] = x
-                for j,y in enumerate(profile_var2):
-                    profile_N0[palpha2] = y
-                    profile_nll[i,j] = nll(profile_N0)
-            profile_nll = profile_nll.max() - profile_nll
-            #print profile_nll
-            plt.pcolormesh(profile_var1,profile_var2,profile_nll,cmap='jet')
-            plt.colorbar()
-            plt.show()
-
-
-        
-
-
-    
-    def nll_top_U_chain_iminuit(self, Ra226_N0, Rn222_N0):
-        """
-        Fit using only Rn and Ra as floating parameters
-        NLL = sum( (model_Po218 + model_Po214) - ( data_Po218*ln(model_Po218) + data_Po214*ln(model_Po214) ))
-        """
-        N0 = [Ra226_N0, Rn222_N0, 0., 0., 0., 0.]
-        model = self.U_chain_rate(N0)
-        data_Po218  = self.alpha_counts['Po218']
-        data_Po214  = self.alpha_counts['Po214']
-        NLL = numpy.sum( (model[2] + model[5]) - ( data_Po218*numpy.log(model[2]) + data_Po214*numpy.log(model[5]) ))
-        return NLL
-        
-    def nll_top_U_chain_iminuit_floatdrift(self, Ra226_N0, Rn222_N0, coll_fac):
-        """
-        Fit using only Rn and Ra and a collection factor as floating parameters.
-        Po218 has one oppertunity to collect, and Po214 has more
-        NLL =numpy.sum( (model[2]*coll_fac + model[5]) - ( data_Po218*numpy.log(model[2]*coll_fac) + data_Po214*numpy.log(model[5]) ))
-        """
-        N0 = [Ra226_N0, Rn222_N0, 0., 0., 0., 0.]
-        model = self.U_chain_rate(N0)
-        data_Po218  = self.alpha_counts['Po218']
-        data_Po214  = self.alpha_counts['Po214']
-        NLL = numpy.sum( (model[2]*coll_fac + model[5]) - ( data_Po218*numpy.log(model[2]*coll_fac) + data_Po214*numpy.log(model[5]) ))
-        return NLL
-        
-    def fit_U_chain_iminuit_chi2(self):
-        """
-        This uses iminuit to minimize the Chi2 defined by:
-          chi2 = numpy.sum((model[ialpha] - self.alpha_counts[alpha])**2 / (self.alpha_counts[alpha]))
-        We get the initial values of Rn and Ra from self.initial_conditions_estimate_U().
-        Values are limited such that no value can be negative (but to do this upper limits were also necessary)
-        Ra = [0,1e20], remaining limts are=[0,1e9].
-        The NLL function is self.nll_U_chain_iminuit(Ra226_N0, Rn222_N0, Po218_N0, Pb214_N0, Po214_N0):
-        """
-        import iminuit
-        N0_initial = self.initial_conditions_estimate_U()
-        m = iminuit.Minuit(self.chi2_U_chain_iminuit, Ra226_N0 = N0_initial[0], Rn222_N0 = N0_initial[1], limit_Rn222_N0=(0., 2*N0_initial[1]), limit_Ra226_N0=(0., 1e20), limit_Po218_N0=(0., 1e9), limit_Pb214_N0=(0., 1e9), limit_Bi214_N0=(0., 1e9), print_level=1)
-        m.print_param()
-        m.migrad()
-        #print 'parameters', m.parameters
-        #print 'args', m.args
-        #print 'value', m.values
-        A.fit_result_iminuit_chi2 = m.values
-             
-    def chi2_U_chain_iminuit(self, Ra226_N0, Rn222_N0, Po218_N0, Pb214_N0, Po214_N0):
-        """
-        Returns chi2 used by minimizer in fit_U_chain_iminuit_chi2
-        """
-        N0 = [Ra226_N0, Rn222_N0, Po218_N0, Pb214_N0, Bi214_N0, 0.]
-        model = self.U_chain_rate(N0)
-        # Calculate chi2 for data (Uranium chain)
-        chi2 = {}
-        chi2_test = numpy.array([])
-        chi2_tot = 0
-        for alpha in ['Po214','Po218']:
-            for i,a in enumerate(self.decay_chain_U):
-                if self.decay_chain_U[i]['decay'] == alpha:
-                    ialpha = i
-                    break
-            #chi2[alpha] = (model[ialpha] - self.alpha_counts[alpha])**2 / (self.alpha_counts[alpha])**.5
-            chi2_tot += numpy.sum((model[ialpha] - self.alpha_counts[alpha])**2 / (self.alpha_counts[alpha]))
-            #chi2_test = numpy.append(chi2_test,(model[ialpha] - self.alpha_counts[alpha]) / (self.alpha_counts[alpha])**.5)
-        #print chi2
-        #print chi2_tot
-        return chi2_tot
-        
-    def print_mat(self,mat):
-        """
-        This prints out a given matrix to STDIO in a pretty format
-        """
-        if sum(mat.shape)-1 == mat.size:
-            # 1D matrix
-            for i in range(mat.size):
-                print('% .3f'%mat[i])
-        else:
-            # 2D
-            for i in range(len(mat[0,:])):
-                s = ''
-                for j in range(len(mat[:,i])):
-                    s+='% .3e\t'%mat[i,j]
-                print(s)
-        #print "\n"
-
-    # TODO: Chain constrained...
-
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            PLOTS
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
@@ -1938,6 +1077,52 @@ class readchn:
         print(" RealTime=%d, LiveTime=%d"%(self.realtime,self.livetime))
         print("--------------------------------------------------------------")
 
+# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
+#                                                            READ SCOPE
+# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
+def read_digilant(self, filename):
+    a = TdmsFile.read(filename)
+    t = datetime.datetime.strptime(a.properties["Date Time"].split('.')[0], "%Y-%m-%d %H:%M:%S")
+    x = a['data']['Time (s)'][:]
+    y = a['data']['Channel 1 (V)'][:]
+    return {'t':t,'x':x,'y':y}
+
+def fit_scope(wf, betaA = 0.0045):
+    _A = {}
+    # Roughly determine tau from triggered peak
+    f = lambda x,tau,E,offset: offset + E*np.exp(-x/tau)
+    mask = np.where(wf['x']>1e-6)
+    baseline = np.mean(wf['y'][0:50])
+    fit1 = curve_fit( f, wf['x'][mask], wf['y'][mask], p0=[140e-6,1.0,baseline], bounds=[[100e-6,0,-0.3],[300e-6,np.inf,0.3]])
+    _A['fit1'] = fit1
+    # Now look into pre-trigger for betas
+    pre = wf['y'][np.where(wf['x']<-1e-6)]
+    _A['BiPo'] = False
+    if np.max(pre[1:]-pre[:-1]) > betaA:
+        _A['BiPo'] = True
+        # beta suspected, find location
+        betaX = np.where(pre[1:]-pre[:-1] == np.max(pre[1:]-pre[:-1]))[0][0]
+        _A['Bi_t'] = wf['x'][betaX]
+        f2 = lambda x,tau,E: E*np.exp(-x/tau)
+        maskB = np.logical_and( wf['x']<-1e-6, wf['x']>wf['x'][betaX+2] ) 
+        _A['offset'] = np.mean(wf['y'][:betaX-2])
+        _A['Bi_X'] = wf['x'][maskB] - wf['x'][maskB][0]
+        _A['Bi_Y'] = wf['y'][maskB]-_A['offset']
+        fitBi = curve_fit(f2, wf['x'][maskB]-wf['x'][maskB][0], wf['y'][maskB]-_A['offset'], p0=[140e-6,.01]) #, bounds=[[100e-6,0],[300e-6,np.inf]])
+        _A['fitBi'] = fitBi
+    else:
+        _A['offset'] = np.mean(wf['y'][np.where(wf['x']<-1e-6)])
+        f2 = lambda x,tau,E: E*np.exp(-x/tau)
+    # Now fit the Alpha peak with the known offset
+    fit2 = curve_fit( f2, wf['x'][mask], wf['y'][mask]-_A['offset'], p0=[140e-6,.3], bounds=[[100e-6,0],[300e-6,np.inf]] )
+    _A['fit2'] = fit2
+    _A['AlphaE'] = fit2[0][1]
+    _A['tau'] = fit2[0][0]
+    perr = np.sqrt(np.diag(fit2[1]))
+    _A['AlphaE_err'] = perr[1]
+    _A['tau_err'] = perr[0]
+    _A['datetime'] = wf['t']
+    return _A
 
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            CONSTANTS
