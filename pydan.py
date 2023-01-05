@@ -4,12 +4,12 @@ import datetime
 #import math
 import scipy
 import scipy.optimize
+#from scipy.optimize import curve_fit 
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
 import lmfit
 import iminuit
-from nptdms import TdmsFile
 
 
 class esc_run:
@@ -216,6 +216,97 @@ class esc_run:
     def append(self,a_esc_run):
         if type(a_esc_run) is type(self):
             print('good')
+
+
+class waveform_data:
+    """
+    This class stores processed waveform data and can retrieve the full waveform
+    """
+    def __init__(self, file_path):  
+        self.file_path = file_path
+        wf = self.get_waveform()
+        self.fit_alpha_wf(wf) # fit alpha
+        self.fit_pre_wf(wf) # determine pre_base
+        # The alpha energy is the rise at t=~0
+        self.alpha_E = self.alpha_t0 - self.pre_base
+        # A number of quality checks
+        self.is_spike = self.check_spike(wf)
+
+    def get_waveform(self):
+        from nptdms import TdmsFile
+        a = TdmsFile.read(self.file_path)
+        t = datetime.datetime.strptime(a.properties["Date Time"].split('.')[0], "%Y-%m-%d %H:%M:%S")
+        x = a['data']['Time (s)'][:]
+        y = a['data']['Channel 1 (V)'][:]
+        return {'t':t,'x':x,'y':y}
+
+    def fit_alpha_wf(self, wf):
+        f = lambda x,tau,E,offset: offset + E*numpy.exp(-x/tau)
+        mask = numpy.where(wf['x']>1e-6)
+        fit1 = scipy.optimize.curve_fit( f, wf['x'][mask], wf['y'][mask], p0=[140e-6,1.0,0.0],\
+             bounds=[[100e-6,0,-0.3],[300e-6,10,0.3]])
+        self.fit_alpha = fit1[0]
+        self.fit_alpha_err = numpy.sqrt( numpy.diag( fit1[1] ))
+        self.alpha_tau = fit1[0][0]
+        self.alpha_amp = fit1[0][1]
+        self.alpha_off = fit1[0][2]
+        fit1y = numpy.array([ f(x, *fit1[0]) if x > 0. else fit1[0][2] for x in wf['x'] ])
+        self.fit1_res = numpy.sum(numpy.square( wf['y'][mask] - fit1y[mask] ))
+        self.alpha_t0 = f(0, *fit1[0])
+    
+    def fit_pre_wf(self, wf, thresh = 0.004):
+        mask = numpy.where(wf['x']<-1e-6)
+        grad = numpy.gradient(wf['y'][mask])
+        peaks = self.unique_within( numpy.where( grad > thresh )[0],5)
+        self.pre_peaks_grad_thresh = thresh
+        self.pre_peaks = peaks
+        if len(peaks) == 1:
+            # This is likley a BiPo event w/ x0 at the Bi decay
+            x0 = wf['x'][peaks[0]]
+            bi_mask = numpy.where( numpy.logical_and(wf['x']<-1e-6, wf['x']> x0 ))
+            f2 = lambda x,tau,E,offset: offset + E*numpy.exp( -( x - x0 )/tau )
+            fit_bi = scipy.optimize.curve_fit( f2, wf['x'][bi_mask], wf['y'][bi_mask], \
+                 p0=[140e-6,max(0.05,wf['y'][peaks[0]]),0.0], bounds=[[100e-6,0,-0.3],[300e-6,10,0.3]])
+            self.fit_bi = fit_bi[0]
+            self.fit_bi_err = numpy.sqrt( numpy.diag( fit_bi[1] ))
+            # fitbiy = numpy.array([ f2(x, *fit_bi[0]) if ( x>x0 and x<0. ) else fit_bi[0][2] for x in wf['x']])
+            self.pre_base = f2(1e-6, *fit_bi[0])
+        else:
+            # Lets fit the pre-trigger with a decay exp incase it's a BiPo before window
+            if len(peaks) == 0:
+                self.pre_peaks = None
+            f2 = lambda x,tau,E,offset: offset + E*numpy.exp( -( x - wf['x'][0])/tau)
+            fit_pre = scipy.optimize.curve_fit( f2, wf['x'][mask], wf['y'][mask],\
+                 p0=[140e-6,1.0,0.0], bounds=[[100e-6,0,-0.3],[300e-6,10,0.3]])
+            self.fit_pre = fit_pre[0]
+            self.fit_pre_err = numpy.sqrt( numpy.diag( fit_pre[1] ))
+            fitprey = numpy.array([f2(x, *fit_pre[0]) if x<-1e-6 else fit_pre[0][2] for x in wf['x']])
+            self.fit_pre_res = numpy.sum(numpy.square( wf['y'][mask] - fitprey[mask] ))
+            self.pre_base = fitprey[-1]
+        
+    @staticmethod
+    def unique_within(A,a):
+        """
+        returns unique array within range a of items in A
+        A is a list of indicies for example that meet a cut
+        """ 
+        unique = []
+        for i in A:
+            if numpy.isin(A,i-(numpy.arange(a)+1), assume_unique=True).any():
+                continue
+            unique.append(i)
+        return numpy.array(unique)
+    
+    @staticmethod
+    def check_spike(wf):
+        # A spike has a max at the trigger, and is near the baseline before 1 us
+        mask_spike = numpy.logical_and( wf['x']>0, wf['x']<3e-6 )
+        baseline = min( numpy.mean(wf['y'][-50:]), numpy.mean(wf['y'][:50]) )
+        max_spike = numpy.max(wf['y'][mask_spike])-baseline
+        if max_spike > numpy.std(wf['y'])*5 and \
+                wf['y'][numpy.where(wf['x']>3e-6)[0][0]]-baseline < 0.05*max_spike:
+            return True
+        return False
 
 
 class esc_run_scope:
@@ -1077,56 +1168,6 @@ class readchn:
         print(" RealTime=%d, LiveTime=%d"%(self.realtime,self.livetime))
         print("--------------------------------------------------------------")
 
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-#                                                            READ SCOPE
-# --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-def read_digilant(filepath):
-    """
-    This function reads in a TDMS file from the Digilant Waveformz program
-    It assumes only 1 channel is written to Ch1, and also parses the datetime of the event
-    """
-    a = TdmsFile.read(filepath)
-    t = datetime.datetime.strptime(a.properties["Date Time"].split('.')[0], "%Y-%m-%d %H:%M:%S")
-    x = a['data']['Time (s)'][:]
-    y = a['data']['Channel 1 (V)'][:]
-    return {'t':t,'x':x,'y':y}
-
-def fit_scope(wf, betaA = 0.0045):
-    _A = {}
-    # Roughly determine tau from triggered peak
-    f = lambda x,tau,E,offset: offset + E*np.exp(-x/tau)
-    mask = np.where(wf['x']>1e-6)
-    baseline = np.mean(wf['y'][0:50])
-    fit1 = curve_fit( f, wf['x'][mask], wf['y'][mask], p0=[140e-6,1.0,baseline], bounds=[[100e-6,0,-0.3],[300e-6,np.inf,0.3]])
-    _A['fit1'] = fit1
-    # Now look into pre-trigger for betas
-    pre = wf['y'][np.where(wf['x']<-1e-6)]
-    _A['BiPo'] = False
-    if np.max(pre[1:]-pre[:-1]) > betaA:
-        _A['BiPo'] = True
-        # beta suspected, find location
-        betaX = np.where(pre[1:]-pre[:-1] == np.max(pre[1:]-pre[:-1]))[0][0]
-        _A['Bi_t'] = wf['x'][betaX]
-        f2 = lambda x,tau,E: E*np.exp(-x/tau)
-        maskB = np.logical_and( wf['x']<-1e-6, wf['x']>wf['x'][betaX+2] ) 
-        _A['offset'] = np.mean(wf['y'][:betaX-2])
-        _A['Bi_X'] = wf['x'][maskB] - wf['x'][maskB][0]
-        _A['Bi_Y'] = wf['y'][maskB]-_A['offset']
-        fitBi = curve_fit(f2, wf['x'][maskB]-wf['x'][maskB][0], wf['y'][maskB]-_A['offset'], p0=[140e-6,.01]) #, bounds=[[100e-6,0],[300e-6,np.inf]])
-        _A['fitBi'] = fitBi
-    else:
-        _A['offset'] = np.mean(wf['y'][np.where(wf['x']<-1e-6)])
-        f2 = lambda x,tau,E: E*np.exp(-x/tau)
-    # Now fit the Alpha peak with the known offset
-    fit2 = curve_fit( f2, wf['x'][mask], wf['y'][mask]-_A['offset'], p0=[140e-6,.3], bounds=[[100e-6,0],[300e-6,np.inf]] )
-    _A['fit2'] = fit2
-    _A['AlphaE'] = fit2[0][1]
-    _A['tau'] = fit2[0][0]
-    perr = np.sqrt(np.diag(fit2[1]))
-    _A['AlphaE_err'] = perr[1]
-    _A['tau_err'] = perr[0]
-    _A['datetime'] = wf['t']
-    return _A
 
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            CONSTANTS
