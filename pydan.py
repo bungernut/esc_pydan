@@ -1,7 +1,7 @@
 import os
 import numpy
 import datetime
-import math
+#import math
 import scipy
 import scipy.optimize
 from matplotlib import pyplot as plt
@@ -9,6 +9,7 @@ from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
 import lmfit
 import iminuit
+from nptdms import TdmsFile
 
 
 class esc_run:
@@ -223,6 +224,7 @@ class esc_run_scope:
     that the analysis can use
     """
     def __init__(self, run_path, run_start_dt, run_end_dt, bin_width_td, discard_rem=True):
+         
         self.run_path = run_path
         self.run_time = run_end_dt - run_start_dt
         # this determines the number of bins down to the integer interval
@@ -230,8 +232,9 @@ class esc_run_scope:
         self.nbins = self.run_time//bin_width_td
         ls = os.listdir(run_path)
         for f in ls:
-            if f.split('.')[-1].lower() != 'tdms': continue
-            A =  
+            if f.split('.')[-1].lower() != 'tdms': 
+                continue
+            
 
 
 class fit_peaks:
@@ -1077,8 +1080,12 @@ class readchn:
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
 #                                                            READ SCOPE
 # --oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo----oooOOO0000OOOoooo--
-def read_digilant(self, filename):
-    a = TdmsFile.read(filename)
+def read_digilant(filepath):
+    """
+    This function reads in a TDMS file from the Digilant Waveformz program
+    It assumes only 1 channel is written to Ch1, and also parses the datetime of the event
+    """
+    a = TdmsFile.read(filepath)
     t = datetime.datetime.strptime(a.properties["Date Time"].split('.')[0], "%Y-%m-%d %H:%M:%S")
     x = a['data']['Time (s)'][:]
     y = a['data']['Channel 1 (V)'][:]
@@ -1259,6 +1266,8 @@ decay_data = {
       {'BR':1,'type':'alhpa','energy':7.450*_MeV,'T12':516*_ms,'daughter':None}
     ]
 }
+
+
 def decay_lamdba(iso,unit=_s):
     """
     Returns the decay constant lambda of the requested isotope
