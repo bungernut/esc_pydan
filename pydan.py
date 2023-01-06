@@ -225,6 +225,7 @@ class waveform_data:
     def __init__(self, file_path):  
         self.file_path = file_path
         wf = self.get_waveform()
+        self.dt = wf['x'][1] - wf['x'][0]
         self.fit_alpha_wf(wf) # fit alpha
         self.fit_pre_wf(wf) # determine pre_base
         # The alpha energy is the rise at t=~0
