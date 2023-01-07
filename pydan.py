@@ -4,6 +4,7 @@ import datetime
 #import math
 import scipy
 import scipy.optimize
+import scipy.ndimage
 #from scipy.optimize import curve_fit 
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
@@ -220,16 +221,24 @@ class esc_run:
 
 class waveform_data:
     """
-    This class stores processed waveform data and can retrieve the full waveform
+    This class stores processed waveform data and can retrieve the full waveform from the 
+    file later if needed. 
+    It fits a double decaying exp which works for BiPo and Po events
+    Useful Attributes are: alpha_E, beta_E, baseline, tau
+    peaks = index of any pre-trigger peaks
+    fit = touple of fit parameter one can use in fBiPo(x, *fit)
+    spike = T/F if the event is just a sharp spike noise event
     """
     def __init__(self, file_path):  
         self.file_path = file_path
         wf = self.get_waveform()
         self.dt = wf['x'][1] - wf['x'][0]
-        self.fit_alpha_wf(wf) # fit alpha
-        self.fit_pre_wf(wf) # determine pre_base
+        #self.fit_alpha_wf(wf) # fit alpha
+        self.find_peaks(wf)
+        self.fit_wf(wf)
+        #self.fit_pre_wf(wf) # determine pre_base
         # The alpha energy is the rise at t=~0
-        self.alpha_E = self.alpha_t0 - self.pre_base
+        # self.alpha_E = self.alpha_t0 - self.pre_base
         # A number of quality checks
         self.is_spike = self.check_spike(wf)
 
@@ -240,51 +249,54 @@ class waveform_data:
         x = a['data']['Time (s)'][:]
         y = a['data']['Channel 1 (V)'][:]
         return {'t':t,'x':x,'y':y}
-
-    def fit_alpha_wf(self, wf):
-        f = lambda x,tau,E,offset: offset + E*numpy.exp(-x/tau)
-        mask = numpy.where(wf['x']>1e-6)
-        fit1 = scipy.optimize.curve_fit( f, wf['x'][mask], wf['y'][mask], p0=[140e-6,1.0,0.0],\
-             bounds=[[100e-6,0,-0.3],[300e-6,10,0.3]])
-        self.fit_alpha = fit1[0]
-        self.fit_alpha_err = numpy.sqrt( numpy.diag( fit1[1] ))
-        self.alpha_tau = fit1[0][0]
-        self.alpha_amp = fit1[0][1]
-        self.alpha_off = fit1[0][2]
-        fit1y = numpy.array([ f(x, *fit1[0]) if x > 0. else fit1[0][2] for x in wf['x'] ])
-        self.fit1_res = numpy.sum(numpy.square( wf['y'][mask] - fit1y[mask] ))
-        self.alpha_t0 = f(0, *fit1[0])
     
-    def fit_pre_wf(self, wf, thresh = 0.004):
+    def find_peaks(self, wf, thresh = 0.004):
+        """
+        Finds peaks in the pre-trigger area, generally looking for Bi events in a BiPo
+        thresh of 0.004 has worked generally well, but wanted to be able play w/ it later
+        """
         mask = numpy.where(wf['x']<-1e-6)
         grad = numpy.gradient(wf['y'][mask])
         peaks = self.unique_within( numpy.where( grad > thresh )[0],5)
-        self.pre_peaks_grad_thresh = thresh
-        self.pre_peaks = peaks
-        if len(peaks) == 1:
+        self.peaks_grad_thresh = thresh
+        self.peaks = peaks
+    
+    def fit_wf(self, wf):
+        """
+        Fits decaying exp at t=0 (trigger) and one before. 
+        If find_peaks finds a Bi like event in the pre-trigger it will use that location
+        otherwise it uses a Bi originating before the event-start.
+        This fits the baseline well when there is and isn't a pre-Bi event below trigger threshold
+        and therefore is a good comprimize generally for the shape of BiPo and Po events.
+        """
+        if len(self.peaks) == 1:
             # This is likley a BiPo event w/ x0 at the Bi decay
-            x0 = wf['x'][peaks[0]]
-            bi_mask = numpy.where( numpy.logical_and(wf['x']<-1e-6, wf['x']> x0 ))
-            f2 = lambda x,tau,E,offset: offset + E*numpy.exp( -( x - x0 )/tau )
-            fit_bi = scipy.optimize.curve_fit( f2, wf['x'][bi_mask], wf['y'][bi_mask], \
-                 p0=[140e-6,max(0.05,wf['y'][peaks[0]]),0.0], bounds=[[100e-6,0,-0.3],[300e-6,10,0.3]])
-            self.fit_bi = fit_bi[0]
-            self.fit_bi_err = numpy.sqrt( numpy.diag( fit_bi[1] ))
-            # fitbiy = numpy.array([ f2(x, *fit_bi[0]) if ( x>x0 and x<0. ) else fit_bi[0][2] for x in wf['x']])
-            self.pre_base = f2(1e-6, *fit_bi[0])
+            self.x0_Bi = wf['x'][self.peaks[0]]
         else:
             # Lets fit the pre-trigger with a decay exp incase it's a BiPo before window
-            if len(peaks) == 0:
-                self.pre_peaks = None
-            f2 = lambda x,tau,E,offset: offset + E*numpy.exp( -( x - wf['x'][0])/tau)
-            fit_pre = scipy.optimize.curve_fit( f2, wf['x'][mask], wf['y'][mask],\
-                 p0=[140e-6,1.0,0.0], bounds=[[100e-6,0,-0.3],[300e-6,10,0.3]])
-            self.fit_pre = fit_pre[0]
-            self.fit_pre_err = numpy.sqrt( numpy.diag( fit_pre[1] ))
-            fitprey = numpy.array([f2(x, *fit_pre[0]) if x<-1e-6 else fit_pre[0][2] for x in wf['x']])
-            self.fit_pre_res = numpy.sum(numpy.square( wf['y'][mask] - fitprey[mask] ))
-            self.pre_base = fitprey[-1]
-        
+            self.x0_Bi = wf['x'][0]
+        fit = scipy.optimize.curve_fit( self.fBiPo, wf['x'], wf['y'], \
+                p0=[1., 150e-6, 0.1, 0.], \
+                bounds=[[0., 120e-6, 0., -0.2],[3., 300e-6, 0.3, 0.3]] )
+        self.fit = fit[0]
+        self.fit_err = numpy.sqrt( numpy.diag( fit[1] ))
+        fit_y = self.fBiPo( wf['x'], *fit[0] )
+        self.fit_pre_res = numpy.sum( numpy.square( wf['y'] - fit_y ))
+        self.alpha_E = fit[0][0]
+        self.tau = fit[0][1]
+        self.beta_E = fit[0][2]
+        self.baseline = fit[0][3]
+
+    def fBiPo(self, x, A, tau, ABi, offset):
+        mask_Bi = numpy.where( x > self.x0_Bi )
+        mask_A  = numpy.where( x > 1e-7 )
+        f = numpy.ones(x.size)*offset          
+        fBi = ABi * numpy.exp( -( x[mask_Bi] - self.x0_Bi )/tau )
+        f[mask_Bi] = f[mask_Bi] + fBi
+        fA  = A   * numpy.exp( -x[mask_A]/tau )
+        f[mask_A] = f[mask_A]+fA
+        return scipy.ndimage.gaussian_filter(f,1)
+
     @staticmethod
     def unique_within(A,a):
         """
