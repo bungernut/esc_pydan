@@ -324,20 +324,50 @@ class waveform_data:
 
 class esc_run_scope:
     """
-    This class will read the scope files and make a MCA like object like ESC_RUN
-    that the analysis can use
+    This class will read the scope files and make a MCA object like ESC_RUN
+    that pydan analysis can use
     """
-    def __init__(self, run_path, run_start_dt, run_end_dt, bin_width_td, discard_rem=True):
-         
+    def __init__(self, run_path, ene_bin_edges, dt_bin_edges): 
         self.run_path = run_path
-        self.run_time = run_end_dt - run_start_dt
-        # this determines the number of bins down to the integer interval
-        self.bin_width = bin_width_td
-        self.nbins = self.run_time//bin_width_td
         ls = os.listdir(run_path)
+        self.wf_data = {}
         for f in ls:
-            if f.split('.')[-1].lower() != 'tdms': 
+            if f.split('.')[-1].lower() != 'tdms':
                 continue
+            acqnum = int(f.split('.')[0][3:])
+            self.wf_data[acqnum] = waveform_data(run_path + f)
+        self.bin_energy(ene_bin_edges)
+        self.bin_exposure(dt_bin_edges)
+        self.bin()
+    
+    def bin_energy(self, ene_bin_edges):
+        self.nchan = len(ene_bin_edges) - 1
+        self.ene_bin_edges = ene_bin_edges
+        wf_data_ene = [self.wf_data[k]['alpha_E'] for k in self.wf_data.keys()]
+        self.ene_bin_index = numpy.digitize(wf_data_ene, self.ene_bin_edges)
+    
+    def bin_exposure(self, dt_bin_edges):
+        """
+        Bin edges are a 1D array of datetimes given by the user
+        """
+        self.inum = len(dt_bin_edges) - 1
+        # self.livetime = numpy.zeros(self.inum)
+        # self.ilivetime = numpy.zeros(self.inum)
+        # self.realtime = numpy.zeros(self.inum)
+        # self.irealtime = numpy.zeros(self.inum)
+        # self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
+        self.istarttime = dt_bin_edges[:-1]
+        self.iendtime = dt_bin_edges[1:]
+        self.imidtime = [ dt_bin_edges[i] + (dt_bin_edges[i+1] - dt_bin_edges[i])/2. for i in range(len(dt_bin_edges)-1) ]
+        # self.livetime = numpy.array(self.iendtime) - numpy.array(self.istarttime)
+        self.npdt_bin_edges = [numpy.datetime64(i).astype('float') for i in dt_bin_edges]
+        # NOTE: The datetime64 objects seem to be ms since epoch rather than s like datetime timestamps
+        # be careful about factors of 1e6. Also what is going to happen for timezones?? TODO
+        wf_data_t = [numpy.datetime64(self.wf_data[k]['t']).astype('float') for k in self.wf_data.keys()]
+        self.time_bin_index = numpy.digitize(wf_data_t, self.npdt_bin_edges)
+
+    def bin(self):
+        self.idata = numpy.zeros((self.inum,self.nchan))
             
 
 
@@ -354,7 +384,7 @@ class fit_peaks:
         if verbose == True:
             print("Setting Verbose = True")
             self.verbose = True
-        self.data = rundata.data
+        self.data = rundata.data # TODO not needed, where it's used can use sum_spec instead
         self.idata = rundata.idata
         self.livetime = rundata.livetime
         self.ilivetime = rundata.ilivetime
@@ -474,7 +504,7 @@ class fit_peaks:
         return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3+yBi211_1+yBi211_2+yPo215)
 
     def residual(self, parms, data):
-        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0)
+        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0) #TODO fix hard coded
         return self.lmfit_multi_peak_fun(parms) - data
     
     def lmfit_peaks(self, recalibrate=True):
@@ -738,10 +768,9 @@ class fit_chain:
     """
     def __init__(self, peak_fits, verbose=False):
         self.verbose = verbose
-        # if verbose == True:
-        #     print("Setting Verbose = True")
-        #     self.verbose = True
-        #     self.data = peak_fits.data
+        if verbose == True:
+            print("Setting Verbose = True")
+            self.verbose = True
         self.idata = peak_fits.idata
         self.livetime = peak_fits.livetime
         self.ilivetime = peak_fits.ilivetime
@@ -768,7 +797,7 @@ class fit_chain:
         self.alpha_cps = peak_fits.alpha_cps
         self.rebined = False
         self.Po212_ROI = (8.25, 9.5)
-        # Run these methods to get the decay chain constants
+        # Run these methods to load the decay chain constants
         self.get_decay_chains()
         self.get_U_chain_matrix()
         self.get_Th_chain_matrix()
@@ -880,15 +909,7 @@ class fit_chain:
         """
         N0    - a vector of initial populations for [Th232, Ra228, Ac228, Th228, Ra224, Rn220, Po216, Pb212, Bi212, Po212].
                                                         0      1      2      3      4      5      6      7      8      9
-        t_arr - a vector of time stamps to use for the course of the data
-        Models the decay chain of Uranium. This returns the number of counts
-        for each isotope in the chain for each interval. N(t)[iso,interal].
-        General solution to the problem is:
-            [dN/dt] = [A][N] describes the chains
-            [N(t)] = [V][Lambda][V^-1][N0]
-            [V] = eigenvectors matrix
-            [Lambda] = matrix.diag(exp(eigenvalues))
-            decays = lambda * integral(N(t),t0,tf)
+        See U_chain_pop() for general description
         """
         # We use self.decay_chain_U to construct the matrix A, this is built in init with get_decay_chains
         Nt = lambda t_eval,n0: numpy.dot(
