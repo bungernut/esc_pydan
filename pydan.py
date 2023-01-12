@@ -1,11 +1,9 @@
 import os
 import numpy
 import datetime
-#import math
 import scipy.signal
 import scipy.optimize
 import scipy.ndimage
-#from scipy.optimize import curve_fit 
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
@@ -113,7 +111,6 @@ class esc_run:
                     # TODO: Check realtime>=livetime
                     self.iendtime.append(self.files[k].runstartdatetime + datetime.timedelta(seconds=self.realtime[i]))
                     self.imidtime.append(self.istarttime[i] + datetime.timedelta(seconds=self.irealtime[i]/2.))
-        
 
     def open_runfiles(self, fp):
         """
@@ -232,14 +229,10 @@ class waveform_data:
     def __init__(self, file_path):  
         self.file_path = file_path
         wf = self.get_waveform()
-        #self.x_dt = wf['x'][1] - wf['x'][0]
         self.event_datetime = wf['t']
-        #self.fit_alpha_wf(wf) # fit alpha
         self.find_peaks(wf)
         self.fit_wf(wf)
-        #self.fit_pre_wf(wf) # determine pre_base
         # The alpha energy is the rise at t=~0
-        # self.alpha_E = self.alpha_t0 - self.pre_base
         # A number of quality checks
         self.is_spike = self.check_spike(wf)
 
@@ -456,6 +449,7 @@ class fit_peaks:
         chi2pdf = numpy.sum((numpy.polyval(parms, alpha_energy) - peak_list) ** 2)/2.
         if self.verbose:
             print(alpha_energy,peak_list)
+            plt.figure(figsize=(7,3))
             plt.plot(alpha_energy,peak_list,'o')
             plt.plot(alpha_energy,numpy.polyval(parms,alpha_energy))
             plt.title('Linear Energy Fit y=%0.3fx+%0.3f'%(parms[0],parms[1]))
@@ -464,8 +458,7 @@ class fit_peaks:
             plt.show() 
         self.esc_calib = {'m':parms[0],'b':parms[1]}
         self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
-        print(parms, chi2pdf)
-        #return parms,chi2pdf  
+        print(parms, chi2pdf)  
     
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
         Y = numpy.zeros(X.size)
@@ -479,7 +472,6 @@ class fit_peaks:
         # unpack parameters: extract .value attribute for each parameter
         parvals = parms.valuesdict()
         x = (numpy.arange(self.nchan)-parvals["x_b"])/parvals["x_m"]
-        
         APo210 = parvals['APo210']
         APo218 = parvals['APo218']
         APo214 = parvals['APo214']
@@ -489,7 +481,6 @@ class fit_peaks:
         APo215 = parvals['APo215']
         GausW  = parvals['GausW']
         LornW  = parvals['LornW']
-
         yPo210 = self.fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
         yPo218 = self.fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
         yPo214 = self.fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
@@ -506,7 +497,6 @@ class fit_peaks:
         yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
         
         # For the Actinium chain
-
         yPo215 = self.fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
         ABi211_1 = NBi211/int_alpha_pdf*decay_data['Bi211'][0]['BR']
         ABi211_2 = NBi211/int_alpha_pdf*decay_data['Bi211'][1]['BR']
@@ -533,13 +523,9 @@ class fit_peaks:
         # ESC Response
         p.add("GausW",value=0.03,min=0)
         p.add("LornW",value=0.08,min=0)
-        #parms.add("Po212_bratio",value=Po212_bratio,vary=False)
         # Alpha Peak Heights
         for alpha in ['Po210','Po218','Po216','Po215','Po214']:
             if alpha in self.alpha_list:
-                # if alpha in self.alpha_peak_fits.keys():
-                #     p.add(alpha, value=self.alpha_peak_fits[alpha]['peak_fit']['Amplitude'], vary=True, min=0)
-                # else:
                 alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
                 p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
             else:
@@ -550,11 +536,6 @@ class fit_peaks:
             p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
         else:
             p.add("NBi211", value=0.0, vary=False)
-        # if 'Po215' in self.alpha_list:
-        #     alpha_chn = decay_data["Po215"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-        #     p.add("APo215", value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
-        # else:
-        #     p.add("APo215", value=0.0, vary=False)
         # Special case for Po212, which we will set it's N by ROI method
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
@@ -592,10 +573,6 @@ class fit_peaks:
                         decay_data["Po216"][0]['energy'], GausW, LornW)
         Po218_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo218"], 
                         decay_data["Po218"][0]['energy'], GausW, LornW)
-        # Po212_pdf = gaus_lornz(x, self.lmfit_out.params["NPo212"]*decays["Po212"][1], 
-        #                     decays["Po212"][0], out.params["GausW"], out.params["LornW"])
-        # This is the normalized integral of a gaus_lornez with an amplitude of 1 at the fit width
-        # The alpha_e is 5.0 (arbritrary) because only interisted in the integral
         int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
         NPo212 = self.lmfit_out.params["NPo212"]
         ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
