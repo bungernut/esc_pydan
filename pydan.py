@@ -2,7 +2,7 @@ import os
 import numpy
 import datetime
 #import math
-import scipy
+import scipy.signal
 import scipy.optimize
 import scipy.ndimage
 #from scipy.optimize import curve_fit 
@@ -232,7 +232,8 @@ class waveform_data:
     def __init__(self, file_path):  
         self.file_path = file_path
         wf = self.get_waveform()
-        self.dt = wf['x'][1] - wf['x'][0]
+        #self.x_dt = wf['x'][1] - wf['x'][0]
+        self.event_datetime = wf['t']
         #self.fit_alpha_wf(wf) # fit alpha
         self.find_peaks(wf)
         self.fit_wf(wf)
@@ -343,32 +344,50 @@ class esc_run_scope:
     def bin_energy(self, ene_bin_edges):
         self.nchan = len(ene_bin_edges) - 1
         self.ene_bin_edges = ene_bin_edges
-        wf_data_ene = [self.wf_data[k]['alpha_E'] for k in self.wf_data.keys()]
-        self.ene_bin_index = numpy.digitize(wf_data_ene, self.ene_bin_edges)
+        #wf_data_ene = [self.wf_data[k]['alpha_E'] for k in self.wf_data.keys()]
+        #self.ene_bin_index = numpy.digitize(wf_data_ene, self.ene_bin_edges)
+        for k in self.wf_data.keys():
+            self.wf_data[k].bin_e = numpy.digitize(self.wf_data[k].alpha_E, self.ene_bin_edges)
     
     def bin_exposure(self, dt_bin_edges):
         """
         Bin edges are a 1D array of datetimes given by the user
         """
         self.inum = len(dt_bin_edges) - 1
-        # self.livetime = numpy.zeros(self.inum)
-        # self.ilivetime = numpy.zeros(self.inum)
-        # self.realtime = numpy.zeros(self.inum)
-        # self.irealtime = numpy.zeros(self.inum)
-        # self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
+        self.dt_bin_edges = dt_bin_edges
+        self.realtime = numpy.zeros(self.inum)
+        self.irealtime = numpy.zeros(self.inum)
+        self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
+        for i in range(self.inum -1):
+            self.irealtime[i] = (dt_bin_edges[i+1] - dt_bin_edges[i]).total_seconds()
+            self.realtime[i]  = (dt_bin_edges[i+1] - dt_bin_edges[0]).total_seconds()
         self.istarttime = dt_bin_edges[:-1]
         self.iendtime = dt_bin_edges[1:]
         self.imidtime = [ dt_bin_edges[i] + (dt_bin_edges[i+1] - dt_bin_edges[i])/2. for i in range(len(dt_bin_edges)-1) ]
-        # self.livetime = numpy.array(self.iendtime) - numpy.array(self.istarttime)
-        self.npdt_bin_edges = [numpy.datetime64(i).astype('float') for i in dt_bin_edges]
+        self.livetime = self.realtime
+        self.ilivetime = self.irealtime
+        npdt_bin_edges = [numpy.datetime64(i).astype('float') for i in dt_bin_edges]
         # NOTE: The datetime64 objects seem to be ms since epoch rather than s like datetime timestamps
         # be careful about factors of 1e6. Also what is going to happen for timezones?? TODO
-        wf_data_t = [numpy.datetime64(self.wf_data[k]['t']).astype('float') for k in self.wf_data.keys()]
-        self.time_bin_index = numpy.digitize(wf_data_t, self.npdt_bin_edges)
+        #wf_data_t = [numpy.datetime64(self.wf_data[k]['t']).astype('float') for k in self.wf_data.keys()]
+        #self.time_bin_index = numpy.digitize(wf_data_t, self.npdt_bin_edges)
+        for k in self.wf_data.keys():
+            np_t = numpy.datetime64(self.wf_data[k].event_datetime).astype('float')
+            self.wf_data[k].bin_t = numpy.digitize(np_t, npdt_bin_edges)
 
     def bin(self):
         self.idata = numpy.zeros((self.inum,self.nchan))
-            
+        for k in self.wf_data.keys():
+            bin_e = self.wf_data[k].bin_e
+            bin_t = self.wf_data[k].bin_t
+            # digitize returns 0 / len(bins) for underflow / overflow bins
+            if bin_e in [0, self.nchan]:
+                continue
+            if bin_t <= 0 or bin_t >= self.inum:
+                continue
+            self.idata[ bin_t-1, bin_e-1 ] += 1
+        # self.data = numpy.cumsum(self.idata, axis=0)
+        self.sum_spec = numpy.cumsum(self.idata, axis=0)[-1,:]
 
 
 class fit_peaks:
@@ -384,7 +403,7 @@ class fit_peaks:
         if verbose == True:
             print("Setting Verbose = True")
             self.verbose = True
-        self.data = rundata.data # TODO not needed, where it's used can use sum_spec instead
+        # self.data = rundata.data # TODO not needed, where it's used can use sum_spec instead
         self.idata = rundata.idata
         self.livetime = rundata.livetime
         self.ilivetime = rundata.ilivetime
@@ -418,7 +437,7 @@ class fit_peaks:
         peaks.sort()
         self.initial_peaks = []
         for peak in peaks:
-            if self.data[-1][peak] > threshold*max(self.data[-1]):
+            if self.sum_spec[peak] > threshold*max(self.sum_spec):
                 self.initial_peaks.append(peak)
         print("initial_find_peaks:", self.initial_peaks)
         return 
