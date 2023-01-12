@@ -3,7 +3,7 @@ import numpy
 import datetime
 import scipy.signal
 import scipy.optimize
-import scipy.ndimage
+import scipy.signal
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
