@@ -326,26 +326,24 @@ class waveform_data:
 class esc_run_scope:
     """
     This class will read the scope files and make a MCA object like ESC_RUN
-    that pydan analysis can use
+    that pydan fit_peaks and fit
     """
-    def __init__(self, run_path, ene_bin_edges, dt_bin_edges): 
+    def __init__(self, run_path, ): 
         self.run_path = run_path
         ls = os.listdir(run_path)
         self.wf_data = {}
+        self.ene_arr = []
         for f in ls:
             if f.split('.')[-1].lower() != 'tdms':
                 continue
             acqnum = int(f.split('.')[0][3:])
             self.wf_data[acqnum] = waveform_data(run_path + f)
-        self.bin_energy(ene_bin_edges)
-        self.bin_exposure(dt_bin_edges)
-        self.bin()
+            self.ene_arr.append(self.wf_data[acqnum].alpha_E)
+        self.ene_arr = numpy.array(self.ene_arr)
     
     def bin_energy(self, ene_bin_edges):
         self.nchan = len(ene_bin_edges) - 1
         self.ene_bin_edges = ene_bin_edges
-        #wf_data_ene = [self.wf_data[k]['alpha_E'] for k in self.wf_data.keys()]
-        #self.ene_bin_index = numpy.digitize(wf_data_ene, self.ene_bin_edges)
         for k in self.wf_data.keys():
             self.wf_data[k].bin_e = numpy.digitize(self.wf_data[k].alpha_E, self.ene_bin_edges)
     
@@ -369,13 +367,13 @@ class esc_run_scope:
         npdt_bin_edges = [numpy.datetime64(i).astype('float') for i in dt_bin_edges]
         # NOTE: The datetime64 objects seem to be ms since epoch rather than s like datetime timestamps
         # be careful about factors of 1e6. Also what is going to happen for timezones?? TODO
-        #wf_data_t = [numpy.datetime64(self.wf_data[k]['t']).astype('float') for k in self.wf_data.keys()]
-        #self.time_bin_index = numpy.digitize(wf_data_t, self.npdt_bin_edges)
         for k in self.wf_data.keys():
             np_t = numpy.datetime64(self.wf_data[k].event_datetime).astype('float')
             self.wf_data[k].bin_t = numpy.digitize(np_t, npdt_bin_edges)
 
-    def bin(self):
+    def bin(self, ene_bin_edges, dt_bin_edges):
+        self.bin_energy(ene_bin_edges)
+        self.bin_exposure(dt_bin_edges)
         self.idata = numpy.zeros((self.inum,self.nchan))
         for k in self.wf_data.keys():
             bin_e = self.wf_data[k].bin_e
@@ -403,7 +401,6 @@ class fit_peaks:
         if verbose == True:
             print("Setting Verbose = True")
             self.verbose = True
-        # self.data = rundata.data # TODO not needed, where it's used can use sum_spec instead
         self.idata = rundata.idata
         self.livetime = rundata.livetime
         self.ilivetime = rundata.ilivetime
@@ -419,7 +416,6 @@ class fit_peaks:
         self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
         self.esc_calib = None # Holds calibration parameters
         self.mask_cut = 0.01 #Cutoff for a PDF to result in a count
-
 
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
@@ -441,7 +437,6 @@ class fit_peaks:
                 self.initial_peaks.append(peak)
         print("initial_find_peaks:", self.initial_peaks)
         return 
-
 
     def linear_energy_fit_multipeak(self, peak_list, alpha_list):
         """
@@ -470,8 +465,7 @@ class fit_peaks:
         self.esc_calib = {'m':parms[0],'b':parms[1]}
         self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
         print(parms, chi2pdf)
-        #return parms,chi2pdf
-    
+        #return parms,chi2pdf  
     
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
         Y = numpy.zeros(X.size)
@@ -480,7 +474,6 @@ class fit_peaks:
         Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
         Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
         return Y
-
 
     def lmfit_multi_peak_fun(self, parms):
         # unpack parameters: extract .value attribute for each parameter
@@ -629,7 +622,8 @@ class fit_peaks:
                           "Bi2121":Bi2121_pdf, "Bi2122":Bi2122_pdf, "Bi2123":Bi2123_pdf,
                           "Bi2111":Bi2111_pdf, "Bi2112":Bi2112_pdf,
                           'Bi212':Bi2121_pdf+Bi2122_pdf+Bi2123_pdf,
-                          'Bi211':Bi2111_pdf+Bi2112_pdf
+                          'Bi211':Bi2111_pdf+Bi2112_pdf,
+                          'sum_pdf':sum_pdf
                           }
         Po212_mask = numpy.where(x>8,1,0)*numpy.where(x<10,1,0) # TODO: Fix Me
         Po210_mask = numpy.zeros(self.nchan)
@@ -672,7 +666,7 @@ class fit_peaks:
                            "Bi2111":Bi2111_mask,"Bi2112":Bi2112_mask,"All211":Bi2111_mask+Bi2112_mask}
         
         if(verbose==True or self.verbose==True):
-            plt.figure(figsize=(12,5))
+            plt.figure(figsize=(9,4))
             plt.plot(x, self.sum_spec,"k.",label='data')
             plt.plot(x, sum_pdf,'b',alpha=0.3,label="sum fit")
             plt.plot(x, Po218_pdf, label='Po218=%.1f'%numpy.sum(Po218_pdf))
@@ -690,7 +684,7 @@ class fit_peaks:
             plt.ylim(0,1.1*max((max(Po218_pdf),max(Po216_pdf),max(Po214_pdf),max(Bi2111_pdf))))
             plt.legend()
             
-            plt.figure(figsize=(12,5))
+            plt.figure(figsize=(9,4))
             plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
             plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
             #plt.plot(x, Po210_pdf,"r",label="Po210")
@@ -705,7 +699,7 @@ class fit_peaks:
             plt.title("Po218 and Bi212 alpha peaks fit")
 
             if('Bi211' in self.alpha_list):
-                plt.figure(figsize=(12,5))
+                plt.figure(figsize=(9,4))
                 plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
                 plt.plot(x, sum_pdf,"b",alpha=0.5,label="Sum")
                 #plt.plot(x, Po210_pdf,"r",label="Po210")
@@ -721,7 +715,7 @@ class fit_peaks:
                 plt.ylim(-0.5,1.1*max(max(Bi2111_pdf),max(Bi2112_pdf),max(Po215_pdf)))
                 plt.title("Po218 and Bi212 alpha peaks fit")
 
-            plt.figure(figsize=(12,7))
+            plt.figure(figsize=(9,4))
             plt.plot(x, self.sum_spec/max(self.sum_spec),"k.",alpha=0.5,label="Data")
             plt.plot(x,sum_pdf/max(sum_pdf),'k',label="SUM")
             plt.plot(x,Po214_mask,label='Po214')
@@ -738,7 +732,6 @@ class fit_peaks:
             plt.xlim(4.5,9.3)
             plt.legend()
             plt.title("Probability Functions for Alpha Assignment")
-
 
     def compute_alpha_counts(self):
         """
@@ -823,7 +816,6 @@ class fit_chain:
         self.generate_alpha_pdfs()
         self.bin_idata()
 
-
     def bin_idata(self):
         """
         This function cleans up the idata to fit to our model
@@ -842,7 +834,6 @@ class fit_chain:
         _bin_idata[:,_Po210_mask] = 0
         self.idata_binned = _bin_idata
 
-
     def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .3]):
         fitter = iminuit.Minuit(self.ComputeNLL, IC, name=("NRa","NRn","NTh","eff84","eff62"))
         fitter.errordef = iminuit.Minuit.LIKELIHOOD # Because we're using a NLL
@@ -850,13 +841,11 @@ class fit_chain:
         fitter.migrad()
         self.fit2D_out = fitter
 
-
     def ComputeNLL(self, v):
         model = self.data_model(v[0], v[1], v[2], v[3], v[4])
         mask = numpy.where(model > 0.0)
         nll = numpy.sum( model[mask] - self.idata_binned[mask] * numpy.log(model[mask]) )
-        return nll
-    
+        return nll 
 
     def decay_chain_model_U(self, NRa226, NRn222): 
         # The chain for Rn222 is often out of equilibrium as Rn222 is introduced into the loop when setting up the assay
@@ -871,7 +860,6 @@ class fit_chain:
         
         return decays_U
 
-
     def decay_chain_model_Th(self, NTh232): 
         # For Rn220 the chain is basically in equilibrium as soon as the assay is started
         lamb = self.Th_chain_lambdas.T[0]
@@ -885,7 +873,6 @@ class fit_chain:
         decays_Th = (numpy.multiply(( Nte_Th + Nts_Th )/2.0, self.Th_chain_lambdas.T).T * self.ilivetime).T
         return decays_Th
 
-
     def data_model(self, NRa226, NRn222, NTh232, eff84, eff62):
         decays_U = self.decay_chain_model_U( NRa226, NRn222 ) 
         decays_Th = self.decay_chain_model_Th( NTh232 )
@@ -893,7 +880,6 @@ class fit_chain:
         A =  numpy.outer(decays_U[:,2], self.Po218pdf*eff84) +  numpy.outer(decays_U[:,4], self.Po214pdf) + \
              numpy.outer(decays_Th[:,6], self.Po216pdf*eff62) +  numpy.outer(decays_Th[:,8], self.Po212pdf_bin)
         return A
-
 
     def U_chain_pop(self, t, N0):
         """
@@ -923,7 +909,6 @@ class fit_chain:
             N[i,:] = Nt(j,N0)
         return N
 
-
     def Th_chain_pop(self, t, N0):
         """
         N0    - a vector of initial populations for [Th232, Ra228, Ac228, Th228, Ra224, Rn220, Po216, Pb212, Bi212, Po212].
@@ -944,7 +929,6 @@ class fit_chain:
         for i,j in enumerate(t):
             N[i,:] = Nt(j,N0)
         return N
-
 
     def generate_alpha_pdfs(self):
         x = self.channel_energy
@@ -969,7 +953,6 @@ class fit_chain:
         Po212pdf_bin[numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.Po212pdf[ROI])
         self.Po212pdf_bin = Po212pdf_bin
 
-
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
         Y = numpy.zeros(X.size)
         mask_gaus = numpy.where(X > alpha_e)
@@ -977,7 +960,6 @@ class fit_chain:
         Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
         Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
         return Y
-
 
     def rebin_uniform(self,n,remainder='cut'):
         """
@@ -1025,7 +1007,6 @@ class fit_chain:
         self.alpha_counts = _alpha_counts
         self.bin_idata()
 
-
     def get_decay_chains(self):
         """
         This code just assembles the decay chain information needed by the fitting model.
@@ -1063,7 +1044,6 @@ class fit_chain:
         self.decay_chain_U = U_chain
         self.decay_chain_Th = Th_chain    
 
-
     def get_U_chain_matrix(self):
         """
         This just grabs data from isotopes table about the U chain for the diff'e'qs
@@ -1083,7 +1063,6 @@ class fit_chain:
         self.U_chain_evector = evector
         self.U_chain_evalue  = evalue
         self.U_chain_lambdas = decay_chain_lambdas
-
 
     def get_Th_chain_matrix(self):
         """
@@ -1365,7 +1344,7 @@ decay_data = {
 def decay_lamdba(iso,unit=_s):
     """
     Returns the decay constant lambda of the requested isotope
-    The isotope must be in decay_chains.keys()
+    The isotope must be in decay_chains.keys(), e.g. 'Po212'
     The units are pydan units: _s,_ms,_d,_us, etc.
     """
     t12 = decay_data[iso][0]['T12']*unit
