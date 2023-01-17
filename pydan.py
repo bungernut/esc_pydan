@@ -954,11 +954,11 @@ class fit_chain:
         _irealtime,_istarttime,_iendtime, _ilivetime = [],[],[],[]
         _alpha_counts = {}
         for i in range(_inum):
-            _idata[i,:] = numpy.sum(self.idata[i*n:(i+1)*n,:],axis=0)
-            _irealtime.append( sum(self.irealtime[i*n:(i+1)*n]) )
+            _idata[i,:] = numpy.sum(self.idata[i*n:(i+1)*n-1,:],axis=0)
+            _irealtime.append( sum(self.irealtime[i*n:(i+1)*n-1]) )
             _istarttime.append( self.istarttime[i*n] )
-            _iendtime.append( self.iendtime[(i+1)*n] )
-            _ilivetime.append( sum(self.ilivetime[i*n:(i+1)*n]) )
+            _iendtime.append( self.iendtime[(i+1)*n-1] )
+            _ilivetime.append( sum(self.ilivetime[i*n:(i+1)*n-1]) )
         for a in self.alpha_counts.keys():
             _alpha_counts[a] = []
             for i in range(_inum):
