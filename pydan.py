@@ -372,7 +372,7 @@ class esc_run_scope:
             bin_e = self.wf_data[k].bin_e
             bin_t = self.wf_data[k].bin_t
             # digitize returns 0 / len(bins) for underflow / overflow bins
-            if bin_e in [0, self.nchan]:
+            if bin_e <= 0 or bin_e >= self.nchan:
                 continue
             if bin_t <= 0 or bin_t >= self.inum:
                 continue
