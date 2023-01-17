@@ -226,7 +226,7 @@ class waveform_data:
     fit = touple of fit parameter one can use in fBiPo(x, *fit)
     spike = T/F if the event is just a sharp spike noise event
     """
-    def __init__(self, file_path):  
+    def __init__(self, file_path, verbose=False):  
         self.file_path = file_path
         wf = self.get_waveform()
         self.event_datetime = wf['t']
@@ -321,8 +321,9 @@ class esc_run_scope:
     This class will read the scope files and make a MCA object like ESC_RUN
     that pydan fit_peaks and fit
     """
-    def __init__(self, run_path, ): 
+    def __init__(self, run_path, verbose=False): 
         self.run_path = run_path
+        self.verbose = verbose
         ls = os.listdir(run_path)
         self.wf_data = {}
         self.ene_arr = []
@@ -330,6 +331,7 @@ class esc_run_scope:
             if f.split('.')[-1].lower() != 'tdms':
                 continue
             acqnum = int(f.split('.')[0][3:])
+            if self.verbose: print(f)
             self.wf_data[acqnum] = waveform_data(run_path + f)
             self.ene_arr.append(self.wf_data[acqnum].alpha_E)
         self.ene_arr = numpy.array(self.ene_arr)
@@ -372,7 +374,7 @@ class esc_run_scope:
             bin_e = self.wf_data[k].bin_e
             bin_t = self.wf_data[k].bin_t
             # digitize returns 0 / len(bins) for underflow / overflow bins
-            if bin_e in [0, self.nchan]:
+            if bin_e <= 0 or bin_e >= self.nchan:
                 continue
             if bin_t <= 0 or bin_t >= self.inum:
                 continue
