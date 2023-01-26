@@ -74,7 +74,7 @@ class esc_run:
         self.ilivetime = numpy.zeros(self.inum)
         self.realtime = numpy.zeros(self.inum)
         self.irealtime = numpy.zeros(self.inum)
-        self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
+        self.elapsed_time_sec = numpy.zeros(self.inum) #TODO should probably be time to end of files?
         self.istarttime = []
         self.iendtime = []
         self.imidtime = []
@@ -237,11 +237,20 @@ class waveform_data:
         self.is_spike = self.check_spike(wf)
 
     def get_waveform(self):
-        from nptdms import TdmsFile
-        a = TdmsFile.read(self.file_path)
-        t = datetime.datetime.strptime(a.properties["Date Time"].split('.')[0], "%Y-%m-%d %H:%M:%S")
-        x = a['data']['Time (s)'][:]
-        y = a['data']['Channel 1 (V)'][:]
+        file_ext = self.file_path.split('.')[-1].lower()
+        if file_ext == 'tdms':
+            from nptdms import TdmsFile
+            a = TdmsFile.read(self.file_path)
+            t = datetime.datetime.strptime(a.properties["Date Time"].split('.')[0], "%Y-%m-%d %H:%M:%S")
+            x = a['data']['Time (s)'][:]
+            y = a['data']['Channel 1 (V)'][:]
+        elif file_ext == 'csv':
+            x,y = numpy.loadtxt(self.file_path, skiprows=19, delimiter=',', unpack=True)
+            with open(self.file_path, "r") as fp:
+                for line in fp:
+                    if line[:12] == '#Date Time: ':
+                        t = datetime.datetime.strptime(line[12:].split('.')[0], "%Y-%m-%d %H:%M:%S")
+                        break
         return {'t':t,'x':x,'y':y}
     
     def find_peaks(self, wf, thresh = 0.004):
@@ -327,11 +336,10 @@ class esc_run_scope:
         self.wf_data = {}
         self.ene_arr = []
         for f in ls:
-            if f.split('.')[-1].lower() != 'tdms':
-                continue
-            acqnum = int(f.split('.')[0][3:])
-            self.wf_data[acqnum] = waveform_data(run_path + f)
-            self.ene_arr.append(self.wf_data[acqnum].alpha_E)
+            if f.split('.')[-1].lower() == 'tdms' or f.split('.')[-1].lower() == 'csv':
+                acqnum = int(f.split('.')[0][3:])
+                self.wf_data[acqnum] = waveform_data(run_path + f)
+                self.ene_arr.append(self.wf_data[acqnum].alpha_E)
         self.ene_arr = numpy.array(self.ene_arr)
     
     def bin_energy(self, ene_bin_edges):
@@ -379,6 +387,53 @@ class esc_run_scope:
             self.idata[ bin_t-1, bin_e-1 ] += 1
         # self.data = numpy.cumsum(self.idata, axis=0)
         self.sum_spec = numpy.cumsum(self.idata, axis=0)[-1,:]
+
+
+def combine_run_objects(run_objects):
+    """
+    run_objects is a list of ordered runs to be combined.
+    
+    The assumption would be that the energy-scale is constant between runs
+    This essentially appends the essential attributes together, but there will be loss
+    of data specific to waveform or amptek origin. This should be similar construction
+    to a fit_peaks object.
+    The objects should be in order [first, second, ...], this is checked
+    """
+    class blank_class:
+        pass
+    A = blank_class()
+    nchan = [run.nchan for run in run_objects]
+    if len(set(nchan)) != 1:
+        UnexpectedShit('These run objects do not have similar nchan')
+    A.nchan = nchan[0]    
+    A.inum = sum([run.inum for run in run_objects])
+    # A.data = numpy.zeros((A.inum,A.nchan))
+    A.idata = numpy.zeros((A.inum,A.nchan))
+    A.livetime = numpy.zeros(A.inum)
+    A.ilivetime = numpy.zeros(A.inum)
+    A.realtime = numpy.zeros(A.inum)
+    A.irealtime = numpy.zeros(A.inum)
+    A.elapsed_time_sec = numpy.zeros(A.inum) #should probably be time to start of files?
+    A.istarttime = []
+    A.iendtime = []
+    A.imidtime = []
+    i = 0
+    for run in run_objects:
+        for j in range(run.inum):
+            A.idata[i,:] = run.idata[j,:]
+            A.livetime[i] = run.livetime[j]
+            A.ilivetime[i] = run.ilivetime[j]
+            A.realtime[i] = run.realtime[j]
+            A.irealtime[i] = run.irealtime[j]
+            A.elapsed_time_sec[i] = run.elapsed_time_sec[j]
+            A.istarttime.append(run.istarttime[j])
+            A.iendtime.append(run.iendtime[j])
+            A.imidtime.append(run.imidtime[j])
+            i+=1
+    A.sum_spec = numpy.cumsum(A.idata, axis=0)[-1,:]
+    if not numpy.all(numpy.array(A.istarttime[1:])>numpy.array(A.istarttime[1:])):
+        UnexpectedShit("Run objects overlap or are not in order")
+    return A
 
 
 class fit_peaks:
