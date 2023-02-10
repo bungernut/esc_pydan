@@ -9,6 +9,8 @@ from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
 import lmfit
 import iminuit
+import pickle
+import tqdm
 
 
 class esc_run:
@@ -330,17 +332,35 @@ class esc_run_scope:
     This class will read the scope files and make a MCA object like ESC_RUN
     that pydan fit_peaks and fit
     """
-    def __init__(self, run_path, ): 
+    def __init__(self, run_path, save_pkl=None): 
         self.run_path = run_path
         ls = os.listdir(run_path)
         self.wf_data = {}
         self.ene_arr = []
-        for f in ls:
+        self.pickle_resume = False
+        if save_pkl != None:
+            try:
+                pickle_fp = open(save_pkl,'rb')
+                pickle_data = pickle.load(pickle_fp)
+                print("Opened PKL file")
+                pickle_fp.close()
+                self.pickle_resume = True
+                _pfiles = [pickle_data.wf_data[k].file_path for k in pickle_data.wf_data.keys()]
+            except:
+                print("No PKL file found, will write one")
+        for f in tqdm.tqdm(ls):
             if f.split('.')[-1].lower() == 'tdms' or f.split('.')[-1].lower() == 'csv':
+                file_path = run_path + f
                 acqnum = int(f.split('.')[0][3:])
-                self.wf_data[acqnum] = waveform_data(run_path + f)
-                self.ene_arr.append(self.wf_data[acqnum].alpha_E)
-        self.ene_arr = numpy.array(self.ene_arr)
+                if self.pickle_resume == True and file_path in _pfiles:
+                    self.wf_data[acqnum] = pickle_data.wf_data[acqnum]
+                else:
+                    self.wf_data[acqnum] = waveform_data(file_path)
+                    #self.ene_arr.append(self.wf_data[acqnum].alpha_E)
+        #self.ene_arr = numpy.array(self.ene_arr)
+        if save_pkl != None:
+            pickle.dump(self, open(save_pkl,'wb'))
+            print('Saved %d wf_data to PKL'%len(self.wf_data.values()))
     
     def bin_energy(self, ene_bin_edges):
         self.nchan = len(ene_bin_edges) - 1
