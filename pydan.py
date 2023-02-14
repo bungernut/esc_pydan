@@ -367,6 +367,8 @@ class esc_run_scope:
         self.ene_bin_edges = ene_bin_edges
         for k in self.wf_data.keys():
             self.wf_data[k].bin_e = numpy.digitize(self.wf_data[k].alpha_E, self.ene_bin_edges)
+            # bin0 = underflow bin
+            # len(ene_bin_edges) = overflow bin
     
     def bin_exposure(self, dt_bin_edges):
         """
@@ -400,9 +402,9 @@ class esc_run_scope:
             bin_e = self.wf_data[k].bin_e
             bin_t = self.wf_data[k].bin_t
             # digitize returns 0 / len(bins) for underflow / overflow bins
-            if bin_e <= 0 or bin_e >= self.nchan:
+            if bin_e == 0 or bin_e == len(ene_bin_edges):
                 continue
-            if bin_t <= 0 or bin_t >= self.inum:
+            if bin_t == 0 or bin_t == len(dt_bin_edges):
                 continue
             self.idata[ bin_t-1, bin_e-1 ] += 1
         # self.data = numpy.cumsum(self.idata, axis=0)
