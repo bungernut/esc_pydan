@@ -379,7 +379,7 @@ class esc_run_scope:
         self.realtime = numpy.zeros(self.inum)
         self.irealtime = numpy.zeros(self.inum)
         self.elapsed_time_sec = numpy.zeros(self.inum) #should probably be time to start of files?
-        for i in range(self.inum -1):
+        for i in range(self.inum):
             self.irealtime[i] = (dt_bin_edges[i+1] - dt_bin_edges[i]).total_seconds()
             self.realtime[i]  = (dt_bin_edges[i+1] - dt_bin_edges[0]).total_seconds()
         self.istarttime = dt_bin_edges[:-1]
@@ -891,7 +891,7 @@ class fit_chain:
     def fit2D(self, IC=[1e6, 1.0, 1e13, .8, .3]):
         fitter = iminuit.Minuit(self.ComputeNLL, IC, name=("NRa","NRn","NTh","eff84","eff62"))
         fitter.errordef = iminuit.Minuit.LIKELIHOOD # Because we're using a NLL
-        fitter.limits = [(0,None), (0,None), (0,None), (0.,1.), (0.,1.)]
+        fitter.limits = [(0.,None), (0.,None), (0.,None), (0.,1.), (0.,1.)]
         fitter.migrad()
         self.fit2D_out = fitter
 
