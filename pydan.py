@@ -834,9 +834,6 @@ class fit_chain:
     """
     def __init__(self, peak_fits, verbose=False):
         self.verbose = verbose
-        if verbose == True:
-            print("Setting Verbose = True")
-            self.verbose = True
         self.idata = peak_fits.idata
         self.livetime = peak_fits.livetime
         self.ilivetime = peak_fits.ilivetime
@@ -1088,13 +1085,13 @@ class fit_chain:
             Th_chain[-1]['decay'] = Th_chain[-2]['daughter']
             if Th_chain[-1]['decay'] == chain_end:
                 break
-        if self.verbose:
-            print('Uranium decay_chain=')
-            for i in U_chain:
-                print(i)
-            print('Thorium decay_chain=')
-            for i in Th_chain:
-                print(i)
+        # if self.verbose:
+        #     print('Uranium decay_chain=')
+        #     for i in U_chain:
+        #         print(i)
+        #     print('Thorium decay_chain=')
+        #     for i in Th_chain:
+        #         print(i)
         self.decay_chain_U = U_chain
         self.decay_chain_Th = Th_chain    
 
