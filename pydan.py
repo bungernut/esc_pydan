@@ -897,6 +897,7 @@ class fit_chain:
         fitter.errordef = iminuit.Minuit.LIKELIHOOD # Because we're using a NLL
         fitter.limits = [(0.,None), (0.,None), (0.,None), (0.,1.), (0.,1.)]
         fitter.migrad()
+        fitter.minos()
         self.fit2D_out = fitter
 
     def ComputeNLL(self, v):
