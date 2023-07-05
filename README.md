@@ -15,7 +15,7 @@ sys.path.append("/Users/bung/Documents/esc_pydan")
 import pydan
 ```
 
-### read_esc
+### esc_run
 This class handles reading in run-files from one (or more continued) folder.
 This block prints the run-description file, loads the MCA files,  prints the extent of the run data files, and plots the livetime normalized sum_spectrum.
 ```
