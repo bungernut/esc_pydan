@@ -265,6 +265,7 @@ class waveform_data:
         peaks = self.unique_within( numpy.where( grad > thresh )[0],5)
         self.peaks_grad_thresh = thresh
         self.peaks = peaks
+        self.grad_peak_vals = grad 
     
     def fit_wf(self, wf):
         """
@@ -277,9 +278,15 @@ class waveform_data:
         if len(self.peaks) == 1:
             # This is likley a BiPo event w/ x0 at the Bi decay
             self.x0_Bi = wf['x'][self.peaks[0]]
-        else:
-            # Lets fit the pre-trigger with a decay exp incase it's a BiPo before window
+        elif len(self.peaks) == 0:
+           # Lets fit the pre-trigger with a decay exp incase it's a BiPo before window
             self.x0_Bi = wf['x'][0]
+        else:
+            #for cases where the grad finds more peaks over the threshold than 1, checks the highest grad value for each bin
+            index_max = numpy.argmax(self.grad_peak_vals[self.peaks])
+            self.x0_Bi = wf['x'][self.peaks[index_max]]
+
+
         fit = scipy.optimize.curve_fit( self.fBiPo, wf['x'], wf['y'], \
                 p0=[1., 150e-6, 0.1, 0.], \
                 bounds=[[0., 120e-6, 0., -0.2],[3., 300e-6, 0.3, 0.3]] )
