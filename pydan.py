@@ -255,10 +255,11 @@ class waveform_data:
                         break
         return {'t':t,'x':x,'y':y}
     
-    def find_peaks(self, wf, thresh = 0.004):
+    def find_peaks(self, wf, thresh = 0.0055):
         """
-        Finds peaks in the pre-trigger area, generally looking for Bi events in a BiPo
-        thresh of 0.004 has worked generally well, but wanted to be able play w/ it later
+        Finds peaks in the pre-trigger area (before t=0), only focused on finding beta peaks and generally looking for 
+        Bi events in a BiPo with gradient thresh of at least 0.0055. This value was chosen by minimizing the amount of
+        beta events that are not in the Po-214 channel of the alpha energy spectrum.
         """
         mask = numpy.where(wf['x']<-1e-6)
         grad = numpy.gradient(wf['y'][mask])
@@ -269,10 +270,12 @@ class waveform_data:
     
     def fit_wf(self, wf):
         """
-        Fits decaying exp at t=0 (trigger) and one before. 
-        If find_peaks finds a Bi like event in the pre-trigger it will use that location
-        otherwise it uses a Bi originating before the event-start.
-        This fits the baseline well when there is and isn't a pre-Bi event below trigger threshold
+        -Fits decaying exp at t=0 (trigger) and one before. 
+        -If find_peaks finds a singular peak Bi-like event in the pre-trigger it will use that location.
+        -If find_peaks finds multiple peaks, the peak with the highest gradient value will be used
+        -If find_peaks does not find any peaks, the peak location is set to the beginning of the waveform (t=-) (Bi originating 
+        before the event-start)
+        -This fits the baseline well when there is and isn't a pre-Bi event below trigger threshold
         and therefore is a good comprimize generally for the shape of BiPo and Po events.
         """
         if len(self.peaks) == 1:
@@ -282,7 +285,7 @@ class waveform_data:
            # Lets fit the pre-trigger with a decay exp incase it's a BiPo before window
             self.x0_Bi = wf['x'][0]
         else:
-            #for cases where the grad finds more peaks over the threshold than 1, checks the highest grad value for each bin
+            #for cases where the grad finds more peaks over the threshold than just one, checks the highest grad value for each peak
             index_max = numpy.argmax(self.grad_peak_vals[self.peaks])
             self.x0_Bi = wf['x'][self.peaks[index_max]]
 
