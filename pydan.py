@@ -1019,14 +1019,6 @@ class fit_chain:
         Po212pdf_bin[numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.Po212pdf[ROI])
         self.Po212pdf_bin = Po212pdf_bin
 
-    def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
-        Y = numpy.zeros(X.size)
-        mask_gaus = numpy.where(X > alpha_e)
-        mask_lorn = numpy.where(X <= alpha_e)
-        Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
-        Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
-        return Y
-
     def rebin_uniform(self,n,remainder='cut'):
         """
         Rebins by combining adjacent bins in a uniform way by 'n' spectrum.
