@@ -238,6 +238,7 @@ class waveform_data:
         # The alpha energy is the rise at t=~0
         # A number of quality checks
         self.is_spike = self.check_spike(wf)
+        self.is_curve = self.check_curve(wf)
 
     def get_waveform(self):
         file_ext = self.file_path.split('.')[-1].lower()
@@ -337,6 +338,60 @@ class waveform_data:
                 wf['y'][numpy.where(wf['x']>3e-6)[0][0]]-baseline < 0.05*max_spike:
             return True
         return False
+
+    def check_curve(self, wf):
+        """
+        Looks for waveforms with a curved peak. Checks for the area under the waveform and
+        finds the average difference between each point on the waveform and the gaussian 
+        fit to determine if the event has a curved peak. 
+        Return: True or False.
+
+        * = these values were effective in our tests and detected curves while 
+        not giving false positives. They were determined by trial and error.
+        """
+        def gaussian(x, amplitude, x0, standard_deviation, offset):
+          return amplitude * numpy.exp(-(x - x0)**2 / (2 * standard_deviation**2)) + offset
+
+        ydiff = 0
+        counter = 0
+        regional_diff = 0
+        # finding area under the waveform while accounting for waveform being raised above the x-axis,
+        # then using this to weed out spikes (these possess low areas).
+        wf2 = wf
+        wf2copy = wf2
+        for q in range(len(wf2['y'])):
+            wf2copy['y'][q] = wf2['y'][q] - self.baseline
+        area = numpy.sum(wf2copy['y'])
+        if area > 60: #*
+          # setting up gaussian fit to compare to waveform
+          x0 = wf2['x'][numpy.where(wf2['y'] == numpy.max(wf2['y']))]
+          initial_guess = [numpy.max(wf2['y']), x0[0], 4e-5, .2] #*
+          try:
+            fit_params = scipy.optimize.curve_fit(gaussian, wf2['x'], wf2['y'], p0=initial_guess)
+            fitted_amplitude, fitted_center, fitted_std_dev, offset = fit_params[0]
+            fitted_curve = gaussian(wf2['x'], fitted_amplitude, fitted_center, fitted_std_dev, offset)
+            #adjusting gaussian fit to more closely align with waveform
+            max_point_G = wf2['x'][numpy.where(fitted_curve == numpy.max(fitted_curve))]
+            max_point_diff = x0[0] - max_point_G[0]
+            new_offset = offset + (numpy.max(wf2['y']) - numpy.max(fitted_curve))
+            new_center = fitted_center + 0.95 * max_point_diff #*
+            fitted_curve = gaussian(wf2['x'], fitted_amplitude, new_center, fitted_std_dev, new_offset)
+            # finding average difference between all points on waveform and fit, and also particularly the
+            # center of the waveform, then using these values to weed out non-curves
+            for h in range(len(wf2['x'])):
+              ydiff += numpy.abs(fitted_curve[h] - wf2['y'][h])
+              if numpy.abs(wf2['x'][h] - x0[0]) < 1.4e-5: #*
+                counter += 1
+                regional_diff += numpy.abs(fitted_curve[h] - wf2['y'][h])
+            ave_diff = ydiff / len(wf2['x'])
+            if ave_diff < 0.3: #*
+              regional_ave_diff = regional_diff / counter
+              if regional_ave_diff / area <= 0.0013: #*
+                return True
+              else:
+                return False
+          except:
+            pass
 
 
 class esc_run_scope:
