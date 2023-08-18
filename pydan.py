@@ -15,14 +15,15 @@ import tqdm
 
 class esc_run:
     """
-    This handles a set of ESC files associeated with an ESC run
-    It opens all files associeated with the run if you give it a zip file or directory
-    It reads them in and populated this.data and this.idata fields
+    This class handles a set of ESC files associated with an ESC run.
+    It opens all files associated with the run if you give it a zip file or directory.
+    It reads them in and populates this.data and this.idata fields.
+    This class is compatibile with MCA files from Amptek and Ortec.
     """
     def __init__(self, run_path=None, verbose=False, mask_files=[]):
         self.verbose = False
         self.mask_files = mask_files
-        #parse arguments
+        # Parse arguments
         if verbose == True:
             print("Setting Verbose = True")
             self.verbose = True
@@ -31,7 +32,7 @@ class esc_run:
             self.run_path = run_path
             if self.run_path[-1] == '/': self.run_path=self.run_path[:-1]
             self.open_runfiles(fp=self.run_path)
-            #use the last spectrum as the sum spectra as a default
+            # Use the last spectrum as the sum spectra as a default
             self.sum_spec = self.data[-1]
         elif type(run_path) == list:
             self.run_path = run_path
@@ -45,7 +46,7 @@ class esc_run:
             print("No run files specified.")
     
     def combine_runs(self,runs):
-        # TODO: if A+B=C. Somhow A.data[-1] is missing and B.idata[-1]
+        # TODO: if A+B=C. Somehow A.data[-1] is missing and B.idata[-1]
         # is also missing. 
         self.files = {}
         for run in runs:
@@ -57,7 +58,7 @@ class esc_run:
                 if self.verbose:
                     print(f)
                 if f.split('.')[-1] in ['chn','CHN','mca','MCA'] or f.split('.')[-1].isdigit():
-                    # mca is from the AmpTek MCAs
+                    # Mca is from the AmpTek MCAs
                     # CHN or .000 format is from various ORTEC MCAs
                     self.files[f] = readchn(file=run +'/'+ f)
                     _nfiles+=1
@@ -76,7 +77,7 @@ class esc_run:
         self.ilivetime = numpy.zeros(self.inum)
         self.realtime = numpy.zeros(self.inum)
         self.irealtime = numpy.zeros(self.inum)
-        self.elapsed_time_sec = numpy.zeros(self.inum) #TODO should probably be time to end of files?
+        self.elapsed_time_sec = numpy.zeros(self.inum) # TODO should probably be time to end of files?
         self.istarttime = []
         self.iendtime = []
         self.imidtime = []
@@ -222,11 +223,11 @@ class waveform_data:
     """
     This class stores processed waveform data and can retrieve the full waveform from the 
     file later if needed. 
-    It fits a double decaying exp which works for BiPo and Po events
-    Useful Attributes are: alpha_E, beta_E, baseline, tau
-    peaks = index of any pre-trigger peaks
-    fit = touple of fit parameter one can use in fBiPo(x, *fit)
-    spike = T/F if the event is just a sharp spike noise event
+    It fits a double decaying exp which works for BiPo and Po events.
+    Useful Attributes are: alpha_E, beta_E, baseline, tau,
+    peaks = index of any pre-trigger peaks,
+    fit = tuple of fit parameter one can use in fBiPo(x, *fit),
+    spike = T/F if the event is just a sharp spike noise event.
     """
     def __init__(self, file_path):  
         self.file_path = file_path
@@ -258,7 +259,7 @@ class waveform_data:
     def find_peaks(self, wf, thresh = 0.004):
         """
         Finds peaks in the pre-trigger area, generally looking for Bi events in a BiPo
-        thresh of 0.004 has worked generally well, but wanted to be able play w/ it later
+        thresh of 0.004 has worked generally well, but wanted to be able play w/ it later.
         """
         mask = numpy.where(wf['x']<-1e-6)
         grad = numpy.gradient(wf['y'][mask])
@@ -270,10 +271,12 @@ class waveform_data:
     def fit_wf(self, wf):
         """
         Fits decaying exp at t=0 (trigger) and one before. 
-        If find_peaks finds a Bi like event in the pre-trigger it will use that location
-        otherwise it uses a Bi originating before the event-start.
-        This fits the baseline well when there is and isn't a pre-Bi event below trigger threshold
-        and therefore is a good comprimize generally for the shape of BiPo and Po events.
+        If find_peaks finds a Bi like event in the pre-trigger it will use that location.
+        If find_peaks finds many peaks for the Bi like event, it will take the peak location with the 
+        largest gradient.
+        Otherwise it uses a Bi originating before the event-start. This fits the baseline well when
+        there is and isn't a pre-Bi event below trigger threshold and therefore is a good comprimize
+        generally for the shape of BiPo and Po events.
         """
         if len(self.peaks) == 1:
             # This is likley a BiPo event w/ x0 at the Bi decay
@@ -282,7 +285,8 @@ class waveform_data:
            # Lets fit the pre-trigger with a decay exp incase it's a BiPo before window
             self.x0_Bi = wf['x'][0]
         else:
-            #for cases where the grad finds more peaks over the threshold than 1, checks the highest grad value for each bin
+            # For cases where the grad finds more peaks over the threshold than 1, 
+            # checks the highest grad value for each bin
             index_max = numpy.argmax(self.grad_peak_vals[self.peaks])
             self.x0_Bi = wf['x'][self.peaks[index_max]]
 
@@ -312,7 +316,7 @@ class waveform_data:
     @staticmethod
     def unique_within(A,a):
         """
-        returns unique array within range a of items in A
+        returns unique array within range a of items in A.
         A is a list of indicies for example that meet a cut
         """ 
         unique = []
@@ -336,8 +340,10 @@ class waveform_data:
 
 class esc_run_scope:
     """
-    This class will read the scope files and make a MCA object like ESC_RUN
-    that pydan fit_peaks and fit
+    This class takes in input data of a different format than the esc_run class.
+    esc_run_scope reads the scope files and then makes an MCA object through emulation.
+    It reads them in and populates this.data and this.idata fields.
+    Pydan uses MCA objects for the fit functions. 
     """
     def __init__(self, run_path, save_pkl=None): 
         self.run_path = run_path
@@ -374,12 +380,12 @@ class esc_run_scope:
         self.ene_bin_edges = ene_bin_edges
         for k in self.wf_data.keys():
             self.wf_data[k].bin_e = numpy.digitize(self.wf_data[k].alpha_E, self.ene_bin_edges)
-            # bin0 = underflow bin
-            # len(ene_bin_edges) = overflow bin
+            #bin0 = underflow bin
+            #len(ene_bin_edges) = overflow bin
     
     def bin_exposure(self, dt_bin_edges):
         """
-        Bin edges are a 1D array of datetimes given by the user
+        Bin edges are a 1D array of datetimes given by the user.
         """
         self.inum = len(dt_bin_edges) - 1
         self.dt_bin_edges = dt_bin_edges
@@ -408,13 +414,13 @@ class esc_run_scope:
         for k in self.wf_data.keys():
             bin_e = self.wf_data[k].bin_e
             bin_t = self.wf_data[k].bin_t
-            # digitize returns 0 / len(bins) for underflow / overflow bins
+            #digitize returns 0 / len(bins) for underflow / overflow bins
             if bin_e == 0 or bin_e == len(ene_bin_edges):
                 continue
             if bin_t == 0 or bin_t == len(dt_bin_edges):
                 continue
             self.idata[ bin_t-1, bin_e-1 ] += 1
-        # self.data = numpy.cumsum(self.idata, axis=0)
+        #self.data = numpy.cumsum(self.idata, axis=0)
         self.sum_spec = numpy.cumsum(self.idata, axis=0)[-1,:]
 
 
@@ -422,11 +428,11 @@ def combine_run_objects(run_objects):
     """
     run_objects is a list of ordered runs to be combined.
     
-    The assumption would be that the energy-scale is constant between runs
-    This essentially appends the essential attributes together, but there will be loss
+    The assumption is that the energy-scale is constant between runs.
+    This essentially appends the important attributes together, but there will be loss
     of data specific to waveform or amptek origin. This should be similar construction
     to a fit_peaks object.
-    The objects should be in order [first, second, ...], this is checked
+    The objects should be in order [first, second, ...], this is checked.
     """
     class blank_class:
         pass
@@ -436,13 +442,13 @@ def combine_run_objects(run_objects):
         UnexpectedShit('These run objects do not have similar nchan')
     A.nchan = nchan[0]    
     A.inum = sum([run.inum for run in run_objects])
-    # A.data = numpy.zeros((A.inum,A.nchan))
+    #A.data = numpy.zeros((A.inum,A.nchan))
     A.idata = numpy.zeros((A.inum,A.nchan))
     A.livetime = numpy.zeros(A.inum)
     A.ilivetime = numpy.zeros(A.inum)
     A.realtime = numpy.zeros(A.inum)
     A.irealtime = numpy.zeros(A.inum)
-    A.elapsed_time_sec = numpy.zeros(A.inum) #should probably be time to start of files?
+    A.elapsed_time_sec = numpy.zeros(A.inum) # should probably be time to start of files?
     A.istarttime = []
     A.iendtime = []
     A.imidtime = []
@@ -467,10 +473,9 @@ def combine_run_objects(run_objects):
 
 class fit_peaks:
     """
-    It can try to figure out the spectral peak assignments and determine the energy calibration
-    It can fit the spectral shape of the final spectrum
-    It can determine the number of counts in each peak as a function of time
-    the output needs to be fitte
+    It can try to find the spectral peak assignments and determine the energy calibration.
+    It can fit the spectral shape of the final spectrum.
+    It can determine the number of counts in each peak as a function of time.
     """
     def __init__(self, rundata, verbose=False): 
         #lmfit = __import__('lmfit') #import minimize, Parameters
@@ -497,13 +502,13 @@ class fit_peaks:
     def initial_find_peaks(self,min_width=1, max_width=55, threshold=0.05):
         """
         Finds peaks in sum_spec with the SciPy (version >0.11) builtin find_peaks_cwt() function. 
-        USEAGE: initial_find_peaks(min_width=1, max_width=55, threshold=0.05)
+        USEAGE: initial_find_peaks(min_width=1, max_width=55, threshold=0.05).
         RESULT: prints channels of peaks found, useful if a plot of the sum_spec is available to assign
-                alphas to these peaks.
-                e.g. `initial_find_peaks: [317, 361, 464, 532]`
-        This has an input parameter which should be tuned for the data, at WIPP use ~90
-        threshold = fraction of max height to count, removes really small found peaks
-        Use linear_energy_fit_multipeak([317,464,532],['Po210','Po214','Po212']) to assign a calibration
+                alphas to these peaks
+                e.g. `initial_find_peaks: [317, 361, 464, 532]`.
+        This has an input parameter which should be tuned for the data, at WIPP use ~90.
+        Threshold = fraction of max height to count, removes really small found peaks.
+        Use linear_energy_fit_multipeak([317,464,532],['Po210','Po214','Po212']) to assign a calibration.
         """
         #Find biggest peaks in the range (trivial peaks)
         peaks = scipy.signal.find_peaks_cwt(self.sum_spec,numpy.arange(min_width,max_width))
@@ -521,7 +526,7 @@ class fit_peaks:
         to create a calibration for the detector.
         USEAGE: linear_energy_fit(peak_list=[], alpha_list=[])
         alpha_list is subset of ['Po210','Po214','Po218','Po216','Po212']
-        if alpha_list was not set this method will with the list provided
+        if alpha_list was not set this method will use the list provided
         you can override it anytime by setting the attribute self.alpha_list = [...]
         """
         alpha_energy = []
@@ -533,7 +538,9 @@ class fit_peaks:
         peak_list.sort()
         alpha_energy = numpy.array(alpha_energy)
         peak_list = numpy.array(peak_list)
-        parms = numpy.polyfit(alpha_energy,peak_list,1)
+        # Fits polynomial and obtains m and b values for the line
+        parms = numpy.polyfit(alpha_energy,peak_list,1) 
+        # Interpolates parms fit function to specific alpha energy values
         chi2pdf = numpy.sum((numpy.polyval(parms, alpha_energy) - peak_list) ** 2)/2.
         if self.verbose:
             print(alpha_energy,peak_list)
@@ -545,10 +552,18 @@ class fit_peaks:
             plt.ylabel('Channel #')
             plt.show() 
         self.esc_calib = {'m':parms[0],'b':parms[1]}
-        self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0]
-        print(parms, chi2pdf)  
+        self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0] #x=(y-b)/m
+        print(f"polyfit values: {parms}, chi2: {chi2pdf}")  
     
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
+        """
+        USAGE:
+        X: array of energies related to the chan #. Vals span the first chan # to the last (ex. 3.3-13.3 MeV).
+        alpha_A: amount of counts in the channel # hist, or amount of events in a particular energy.
+        alpha_e: energy of cooresponding channel
+
+        This function fits the right side of the curve to a gaussian function and the left side to a lorentzian
+        """
         Y = numpy.zeros(X.size)
         mask_gaus = numpy.where(X > alpha_e)
         mask_lorn = numpy.where(X <= alpha_e)
@@ -557,7 +572,12 @@ class fit_peaks:
         return Y
 
     def lmfit_multi_peak_fun(self, parms):
-        # unpack parameters: extract .value attribute for each parameter
+        """
+        Unpack parameters: extract .value attribute for each parameter
+        
+        Plots gaussians with old energy chan values and then recalibrates. 
+        Also only used in lmfit_peaks() to minimize the difference between fit and data.
+        """
         parvals = parms.valuesdict()
         x = (numpy.arange(self.nchan)-parvals["x_b"])/parvals["x_m"]
         APo210 = parvals['APo210']
@@ -591,9 +611,11 @@ class fit_peaks:
         yBi211_1 = self.fun_gaus_lornz(x,ABi211_1,decay_data["Bi211"][0]['energy'],GausW,LornW)
         yBi211_2 = self.fun_gaus_lornz(x,ABi211_2,decay_data["Bi211"][1]['energy'],GausW,LornW)
 
+        # Each of these is an array of values that are the fit curves for every peak
         return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3+yBi211_1+yBi211_2+yPo215)
 
     def residual(self, parms, data):
+        # When called by lmfit_peaks(), the difference between the data and fit is minimized iteratively
         data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0) #TODO fix hard coded
         return self.lmfit_multi_peak_fun(parms) - data
     
@@ -618,7 +640,7 @@ class fit_peaks:
                 p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
             else:
                 p.add("A"+alpha, value=0.0, vary=False)
-        # Spceial ccase for Bi211 which has 2 peaks with a known BR
+        # Special case for Bi211 which has 2 peaks with a known branching ratio
         if 'Bi211' in self.alpha_list:
             alpha_chn = decay_data["Bi211"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
@@ -627,6 +649,7 @@ class fit_peaks:
         # Special case for Po212, which we will set it's N by ROI method
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
+        # Iterates to find best fit, minimizes the diff between fit and data and returns best fit curve
         self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
         if self.verbose:
             print(self.lmfit_out)
@@ -644,9 +667,9 @@ class fit_peaks:
         use linear_energy_fit_multipeak() is one method to perform the calubration.
         USEAGE: make_lmfit_pdfs(verbose=False)
                 if verbose==True, three plots are produced showing
-                all-peaks Po218-Po212, Po218+Bi212 fits, and the PDF-masks
+                all-peaks Po218-Po212, Po218+Bi212 fits, and the PDF-masks.
         RESULT: alpha_mask = {} and alpha_pdf = {} are available to count alphas in idata
-        run next: compute_alpha_counts() to generate alpha counts
+        run next: compute_alpha_counts() to generate alpha counts.
         """
         x = self.channel_energy
         GausW = self.lmfit_out.params["GausW"]
@@ -704,6 +727,7 @@ class fit_peaks:
         for i,v in enumerate(sum_pdf):
             if v == 0:
                 continue
+            # These produce sum_spec data that is only contributing for the individual element peak
             Po210_mask[i] = Po210_pdf[i]/v
             Po214_mask[i] = Po214_pdf[i]/v
             Po215_mask[i] = Po215_pdf[i]/v
@@ -714,7 +738,8 @@ class fit_peaks:
             Bi2123_mask[i] = Bi2123_pdf[i]/v
             Bi2111_mask[i] = Bi2111_pdf[i]/v
             Bi2112_mask[i] = Bi2112_pdf[i]/v
-        # Cutoff the PDFs where they tail off at the threshold mask_cut
+        # Cutoff the PDFs where they tail off at the threshold mask_cut, 
+        #  specifically cuts off where the height is less than 1% of the max.
         Po210_mask[Po210_pdf/max(Po210_pdf)<self.mask_cut] = 0
         Po214_mask[Po214_pdf/max(Po214_pdf)<self.mask_cut] = 0
         Po215_mask[Po215_pdf/max(Po215_pdf)<self.mask_cut] = 0
@@ -807,8 +832,8 @@ class fit_peaks:
         This uses the alpha-probability-densitiy-functions computed by the 
         make_lmfit_pdfs() method. 
         Alpha counts are then produced by multipling idata with each PDF.
-        USEAGE: compute_alpha_counts()
-        RESULT: alpha_counts{} and alpha_cph{} are populated per alpha in alpha_list
+        USEAGE: compute_alpha_counts().
+        RESULT: alpha_counts{} and alpha_cph{} are populated per alpha in alpha_list.
         """
         self.alpha_counts = {}
         self.alpha_cph = {}
@@ -875,7 +900,7 @@ class fit_chain:
         self.rebined = False
         self.Po212_ROI = (8.25, 9.5)
         # Run these methods to load the decay chain constants
-        self.get_decay_chains()
+        self.get_decay_chains() # Populates self.decay_chain_U, self.decay_chain_Th with all decay data chains put toegther
         self.get_U_chain_matrix()
         self.get_Th_chain_matrix()
         self.generate_alpha_pdfs()
@@ -883,8 +908,8 @@ class fit_chain:
 
     def bin_idata(self):
         """
-        This function cleans up the idata to fit to our model
-        Removes stuff from Po210 and lower energy
+        This function cleans up the idata to fit to our model.
+        Removes stuff from Po210 and lower energy.
         Bins together the Po212 ROI into one channel at the peak. 
         """
         ROI = numpy.where(numpy.logical_and(self.channel_energy > self.Po212_ROI[0], \
@@ -950,7 +975,7 @@ class fit_chain:
     def U_chain_pop(self, t, N0):
         """
         N0    - a vector of initial populations for [Ra226, Rn222, Po218, Pb214, Bi214, Po214].
-        t_arr - a vector of time stamps to use for the course of the data
+        t_arr - a vector of time stamps to use for the course of the data.
         Models the decay chain of Uranium. This returns the number of counts
         for each isotope in the chain for each interval. N(t)[iso,interal].
         General solution to the problem is:
@@ -979,7 +1004,7 @@ class fit_chain:
         """
         N0    - a vector of initial populations for [Th232, Ra228, Ac228, Th228, Ra224, Rn220, Po216, Pb212, Bi212, Po212].
                                                         0      1      2      3      4      5      6      7      8      9
-        See U_chain_pop() for general description
+        See U_chain_pop() for general description.
         """
         # We use self.decay_chain_U to construct the matrix A, this is built in init with get_decay_chains
         Nt = lambda t_eval,n0: numpy.dot(
@@ -1020,6 +1045,14 @@ class fit_chain:
         self.Po212pdf_bin = Po212pdf_bin
 
     def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
+        """
+        USAGE:
+        X: array of energies related to the chan #. Vals span the first chan # to the last (ex. 3.3-13.3 MeV).
+        alpha_A: amount of counts in the channel # hist, or amount of events in a particular energy.
+        alpha_e: energy of cooresponding channel
+
+        This function fits the right side of the curve to a gaussian function and the left side to a lorentzian
+        """
         Y = numpy.zeros(X.size)
         mask_gaus = numpy.where(X > alpha_e)
         mask_lorn = numpy.where(X <= alpha_e)
@@ -1030,8 +1063,8 @@ class fit_chain:
     def rebin_uniform(self,n,remainder='cut'):
         """
         Rebins by combining adjacent bins in a uniform way by 'n' spectrum.
-        n = number of spec to bin together
-        remainder = ['cut','add']
+        n = number of spec to bin together,
+        remainder = ['cut','add'],
         'cut' removes the remainder of spec that do not fit
         'add' adds the remainder to the last interval
         """
@@ -1075,9 +1108,9 @@ class fit_chain:
 
     def get_decay_chains(self):
         """
-        This code just assembles the decay chain information needed by the fitting model.
-        Since there are no dater dependencies, this can be run in _init_ (and is).
-        After running this self.decay_chain_U and self.decay_chain_Th are available.
+        Assembles the decay chain information needed by the fitting model.
+        Since there are no data dependencies, this can be run in _init_ (and is).
+        After running this, self.decay_chain_U and self.decay_chain_Th are available.
         These are lists of dictionary objects, describing the main decay path, T12, alpha_energy, etc...
         """
         # Uranium chain:
@@ -1112,7 +1145,7 @@ class fit_chain:
 
     def get_U_chain_matrix(self):
         """
-        This just grabs data from isotopes table about the U chain for the diff'e'qs
+        This just grabs data from isotopes table about the U chain for the diff'e'qs.
         Adds attribute used in modeling U chain. 
         Runs in __init__ since this is all constants.
         """
@@ -1132,7 +1165,7 @@ class fit_chain:
 
     def get_Th_chain_matrix(self):
         """
-        This just grabs data from isotopes table about the Th chain for the diff'e'qs
+        This just grabs data from isotopes table about the Th chain for the diff'e'qs.
         Adds attribute used in modeling Th chain. 
         Runs in __init__ since this is all constants.
         """
@@ -1285,8 +1318,12 @@ _ns= 1.0e-9
 _MeV = 1.
 _KeV = 1.e-3
 
-# Use 'energy'=None for isotopes that cannot be detected by the alpha detector assuming they
-#  are located on the sample.
+"""
+Use 'energy'=None for isotopes that cannot be detected by the alpha detector assuming they 
+are located on the sample.
+BR is branching ratio, probability that an isotope decays into the possible next elements
+T12 is half life of the isotope
+"""
 decay_data = {
   # Uranium Series
   "U238":[
@@ -1409,8 +1446,8 @@ decay_data = {
 
 def decay_lamdba(iso,unit=_s):
     """
-    Returns the decay constant lambda of the requested isotope
-    The isotope must be in decay_chains.keys(), e.g. 'Po212'
+    Returns the decay constant lambda of the requested isotope.
+    The isotope must be in decay_chains.keys(), e.g. 'Po212'.
     The units are pydan units: _s,_ms,_d,_us, etc.
     """
     t12 = decay_data[iso][0]['T12']*unit
