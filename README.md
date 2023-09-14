@@ -1,7 +1,7 @@
 # esc_pydan
 
 ## To install all packages needed using conda:  
-`conda install -c conda-forge jupyter numpy matplotlib scipy lmfit numdifftools ipywidgets iminuit tqdm`
+`conda install -c conda-forge jupyter numpy nptdms matplotlib scipy lmfit numdifftools ipywidgets iminuit tqdm`
 
 ## Usage in Jupyter-Notebook
 Starting block to load the necessary and useful tools
