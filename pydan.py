@@ -12,6 +12,22 @@ import iminuit
 import pickle
 import tqdm
 
+def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
+    """
+    USAGE:
+    X: array of energies related to the chan #. Vals span the first chan # to the last (ex. 3.3-13.3 MeV).
+    alpha_A: amount of counts in the channel # hist, or amount of events in a particular energy.
+    alpha_e: energy of cooresponding channel
+
+    This function fits the right side of the curve to a gaussian function and the left side to a lorentzian
+    """
+    Y = numpy.zeros(X.size)
+    mask_gaus = numpy.where(X > alpha_e)
+    mask_lorn = numpy.where(X <= alpha_e)
+    Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
+    Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
+    return Y
+
 
 class esc_run:
     """
@@ -556,21 +572,7 @@ class fit_peaks:
         self.channel_energy = (numpy.arange(self.nchan)-parms[1])/parms[0] #x=(y-b)/m
         print(f"polyfit values: {parms}, chi2: {chi2pdf}")  
     
-    def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
-        """
-        USAGE:
-        X: array of energies related to the chan #. Vals span the first chan # to the last (ex. 3.3-13.3 MeV).
-        alpha_A: amount of counts in the channel # hist, or amount of events in a particular energy.
-        alpha_e: energy of cooresponding channel
 
-        This function fits the right side of the curve to a gaussian function and the left side to a lorentzian
-        """
-        Y = numpy.zeros(X.size)
-        mask_gaus = numpy.where(X > alpha_e)
-        mask_lorn = numpy.where(X <= alpha_e)
-        Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
-        Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
-        return Y
 
     def lmfit_multi_peak_fun(self, parms):
         """
@@ -590,27 +592,27 @@ class fit_peaks:
         APo215 = parvals['APo215']
         GausW  = parvals['GausW']
         LornW  = parvals['LornW']
-        yPo210 = self.fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
-        yPo218 = self.fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
-        yPo214 = self.fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
-        yPo216 = self.fun_gaus_lornz(x,APo216,decay_data["Po216"][0]['energy'],GausW,LornW)
+        yPo210 = fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
+        yPo218 = fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
+        yPo214 = fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
+        yPo216 = fun_gaus_lornz(x,APo216,decay_data["Po216"][0]['energy'],GausW,LornW)
         
         # This is the integral of a alpha-peak with this resolution and a peak-height of 1
         # This is used to set the peak heights of the Bi212 peaks from NPo212
-        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        int_alpha_pdf = numpy.sum(fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
         ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
         ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
         ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
-        yBi212_1 = self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
-        yBi212_2 = self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
-        yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
+        yBi212_1 = fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
+        yBi212_2 = fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
+        yBi212_3 = fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
         
         # For the Actinium chain
-        yPo215 = self.fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
+        yPo215 = fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
         ABi211_1 = NBi211/int_alpha_pdf*decay_data['Bi211'][0]['BR']
         ABi211_2 = NBi211/int_alpha_pdf*decay_data['Bi211'][1]['BR']
-        yBi211_1 = self.fun_gaus_lornz(x,ABi211_1,decay_data["Bi211"][0]['energy'],GausW,LornW)
-        yBi211_2 = self.fun_gaus_lornz(x,ABi211_2,decay_data["Bi211"][1]['energy'],GausW,LornW)
+        yBi211_1 = fun_gaus_lornz(x,ABi211_1,decay_data["Bi211"][0]['energy'],GausW,LornW)
+        yBi211_2 = fun_gaus_lornz(x,ABi211_2,decay_data["Bi211"][1]['energy'],GausW,LornW)
 
         # Each of these is an array of values that are the fit curves for every peak
         return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3+yBi211_1+yBi211_2+yPo215)
@@ -675,33 +677,33 @@ class fit_peaks:
         x = self.channel_energy
         GausW = self.lmfit_out.params["GausW"]
         LornW = self.lmfit_out.params["LornW"]
-        Po210_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo210"], 
+        Po210_pdf = fun_gaus_lornz(x, self.lmfit_out.params["APo210"], 
                         decay_data["Po210"][0]['energy'], GausW, LornW)
-        Po214_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo214"], 
+        Po214_pdf = fun_gaus_lornz(x, self.lmfit_out.params["APo214"], 
                         decay_data["Po214"][0]['energy'], GausW, LornW)
-        Po215_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo215"], 
+        Po215_pdf = fun_gaus_lornz(x, self.lmfit_out.params["APo215"], 
                         decay_data["Po215"][0]['energy'], GausW, LornW)
-        Po216_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo216"], 
+        Po216_pdf = fun_gaus_lornz(x, self.lmfit_out.params["APo216"], 
                         decay_data["Po216"][0]['energy'], GausW, LornW)
-        Po218_pdf = self.fun_gaus_lornz(x, self.lmfit_out.params["APo218"], 
+        Po218_pdf = fun_gaus_lornz(x, self.lmfit_out.params["APo218"], 
                         decay_data["Po218"][0]['energy'], GausW, LornW)
-        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        int_alpha_pdf = numpy.sum(fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
         NPo212 = self.lmfit_out.params["NPo212"]
         ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
         ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
         ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
-        Bi2121_pdf = self.fun_gaus_lornz(x, ABi212_1, 
+        Bi2121_pdf = fun_gaus_lornz(x, ABi212_1, 
                         decay_data["Bi212"][1]['energy'], GausW, LornW)
-        Bi2122_pdf = self.fun_gaus_lornz(x, ABi212_2, 
+        Bi2122_pdf = fun_gaus_lornz(x, ABi212_2, 
                         decay_data["Bi212"][2]['energy'], GausW, LornW)
-        Bi2123_pdf = self.fun_gaus_lornz(x, ABi212_3, 
+        Bi2123_pdf = fun_gaus_lornz(x, ABi212_3, 
                         decay_data["Bi212"][3]['energy'], GausW, LornW)
         NBi211 = self.lmfit_out.params["NBi211"]
         ABi211_1 = NBi211/int_alpha_pdf * decay_data["Bi211"][0]['BR']
         ABi211_2 = NBi211/int_alpha_pdf * decay_data["Bi211"][1]['BR']
-        Bi2111_pdf = self.fun_gaus_lornz(x, ABi211_1, 
+        Bi2111_pdf = fun_gaus_lornz(x, ABi211_1, 
                         decay_data["Bi211"][0]['energy'], GausW, LornW)
-        Bi2112_pdf = self.fun_gaus_lornz(x, ABi211_2, 
+        Bi2112_pdf = fun_gaus_lornz(x, ABi211_2, 
                         decay_data["Bi211"][1]['energy'], GausW, LornW)
         sum_pdf = Po210_pdf+Po218_pdf+Po216_pdf+Po215_pdf+Po214_pdf\
                   +Bi2121_pdf+Bi2122_pdf+Bi2123_pdf\
@@ -892,12 +894,12 @@ class fit_chain:
         self.alpha_list = peak_fits.alpha_list
         self.esc_calib = peak_fits.esc_calib
         self.channel_energy = peak_fits.channel_energy
-        self.alpha_mask = peak_fits.alpha_mask
-        self.alpha_pdf = peak_fits.alpha_pdf
+        #self.alpha_mask = peak_fits.alpha_mask
+        #self.alpha_pdf = peak_fits.alpha_pdf
         self.lmfit_out = peak_fits.lmfit_out
         self.alpha_counts = peak_fits.alpha_counts
-        self.alpha_cph = peak_fits.alpha_cph
-        self.alpha_cps = peak_fits.alpha_cps
+        #self.alpha_cph = peak_fits.alpha_cph
+        #self.alpha_cps = peak_fits.alpha_cps
         self.rebined = False
         self.Po212_ROI = (8.25, 9.5)
         # Run these methods to load the decay chain constants
@@ -919,9 +921,16 @@ class fit_chain:
         _bin_idata[:,ROI] = 0
         _Po212_ROI_loc = numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]
         _bin_idata[:,_Po212_ROI_loc] = numpy.sum(self.idata[:,ROI], axis=1)
+        x = self.channel_energy
+        gw = self.lmfit_out.params["GausW"]
+        lw = self.lmfit_out.params["LornW"]
+        _Po210pdf = fun_gaus_lornz(x, 1, decay_data['Po218'][0]['energy'], gw, lw)
+        # Mask out !(ene > Po210 && Po210 < 1e-5)
+        # Mask out the opposite of where the Po210 tails off to the end basically, so 
+        # from right edge of PDF and left (this seems right) -BM
         _Po210_mask = numpy.logical_not(numpy.logical_and(\
             self.channel_energy > decay_data['Po210'][0]['energy'],\
-            self.alpha_pdf['Po210'] < 1e-5))
+            _Po210pdf < 1e-5))
         _bin_idata[:,_Po210_mask] = 0
         self.idata_binned = _bin_idata
 
@@ -1026,13 +1035,13 @@ class fit_chain:
         x = self.channel_energy
         gw = self.lmfit_out.params["GausW"]
         lw = self.lmfit_out.params["LornW"]
-        self.Po218pdf = self.fun_gaus_lornz(x, 1, decay_data['Po218'][0]['energy'], gw, lw)
-        self.Po214pdf = self.fun_gaus_lornz(x, 1, decay_data['Po214'][0]['energy'], gw, lw)
-        self.Po216pdf = self.fun_gaus_lornz(x, 1, decay_data['Po216'][0]['energy'], gw, lw)
-        self.Po212pdf = self.fun_gaus_lornz(x, decay_data['Bi212'][0]['BR'],decay_data['Po212'][0]['energy'],gw,lw) \
-                +self.fun_gaus_lornz(x, decay_data['Bi212'][1]['BR'],decay_data['Bi212'][1]['energy'],gw,lw) \
-                +self.fun_gaus_lornz(x, decay_data['Bi212'][2]['BR'],decay_data['Bi212'][2]['energy'],gw,lw) \
-                +self.fun_gaus_lornz(x, decay_data['Bi212'][3]['BR'],decay_data['Bi212'][3]['energy'],gw,lw)
+        self.Po218pdf = fun_gaus_lornz(x, 1, decay_data['Po218'][0]['energy'], gw, lw)
+        self.Po214pdf = fun_gaus_lornz(x, 1, decay_data['Po214'][0]['energy'], gw, lw)
+        self.Po216pdf = fun_gaus_lornz(x, 1, decay_data['Po216'][0]['energy'], gw, lw)
+        self.Po212pdf = fun_gaus_lornz(x, decay_data['Bi212'][0]['BR'],decay_data['Po212'][0]['energy'],gw,lw) \
+                +fun_gaus_lornz(x, decay_data['Bi212'][1]['BR'],decay_data['Bi212'][1]['energy'],gw,lw) \
+                +fun_gaus_lornz(x, decay_data['Bi212'][2]['BR'],decay_data['Bi212'][2]['energy'],gw,lw) \
+                +fun_gaus_lornz(x, decay_data['Bi212'][3]['BR'],decay_data['Bi212'][3]['energy'],gw,lw)
         self.Po218pdf = self.Po218pdf/numpy.sum(self.Po218pdf) # dont forget eff
         self.Po214pdf = self.Po214pdf/numpy.sum(self.Po214pdf)
         self.Po216pdf = self.Po216pdf/numpy.sum(self.Po216pdf) # dont forget eff
@@ -1044,22 +1053,6 @@ class fit_chain:
         Po212pdf_bin[ROI] = 0
         Po212pdf_bin[numpy.where(self.channel_energy > decay_data['Po212'][0]['energy'])[0][0]] = numpy.sum(self.Po212pdf[ROI])
         self.Po212pdf_bin = Po212pdf_bin
-
-    def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
-        """
-        USAGE:
-        X: array of energies related to the chan #. Vals span the first chan # to the last (ex. 3.3-13.3 MeV).
-        alpha_A: amount of counts in the channel # hist, or amount of events in a particular energy.
-        alpha_e: energy of cooresponding channel
-
-        This function fits the right side of the curve to a gaussian function and the left side to a lorentzian
-        """
-        Y = numpy.zeros(X.size)
-        mask_gaus = numpy.where(X > alpha_e)
-        mask_lorn = numpy.where(X <= alpha_e)
-        Y[mask_gaus] = alpha_A * numpy.exp(-0.5*((X[mask_gaus]-alpha_e)/gw)**2.0)
-        Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
-        return Y
 
     def rebin_uniform(self,n,remainder='cut'):
         """
