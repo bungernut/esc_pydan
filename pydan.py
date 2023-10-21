@@ -12,7 +12,7 @@ import iminuit
 import pickle
 import tqdm
 
-def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
+def fun_gaus_lornz(X, alpha_A, alpha_e, gw, lw):
     """
     USAGE:
     X: array of energies related to the chan #. Vals span the first chan # to the last (ex. 3.3-13.3 MeV).
