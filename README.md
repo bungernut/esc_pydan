@@ -3,6 +3,9 @@
 ## To install all packages needed using conda:  
 `conda install -c conda-forge jupyter numpy nptdms matplotlib scipy lmfit numdifftools ipywidgets iminuit tqdm`
 
+### Issue with MAC-ARM
+An issue installing on MAC, conda-forge apps do not seem to have the required lapack deps, see https://stackoverflow.com/questions/73479899/sklearn-cant-find-lapack-in-new-conda-environment 
+
 ## Usage in Jupyter-Notebook
 Starting block to load the necessary and useful tools
 ```
