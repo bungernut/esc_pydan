@@ -4,3 +4,5 @@
 *.csv
 *.orig
 test_data\*
+.DS_Store
+.idea
