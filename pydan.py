@@ -238,7 +238,7 @@ class waveform_data:
         # The alpha energy is the rise at t=~0
         # A number of quality checks
         self.is_spike = self.check_spike(wf)
-        self.is_curve = self.check_curve(wf)
+        self.is_rounded = self.check_rounded(wf)
 
     def get_waveform(self):
         file_ext = self.file_path.split('.')[-1].lower()
@@ -339,14 +339,14 @@ class waveform_data:
             return True
         return False
 
-    def check_curve(self, wf):
+    def check_rounded(self, wf):
         """
-        Looks for waveforms with a curved peak. Checks for the area under the waveform and
+        Looks for waveforms with a rounded peak. Checks for the area under the waveform and
         finds the average difference between each point on the waveform and the gaussian 
-        fit to determine if the event has a curved peak. 
+        fit to determine if the event has a rounded peak. 
         Return: True or False.
 
-        * = these values were effective in our tests and detected curves while 
+        * = these values were effective in our tests and detected rounded peaks while 
         not giving false positives. They were determined by trial and error.
         """
         def gaussian(x, amplitude, x0, standard_deviation, offset):
