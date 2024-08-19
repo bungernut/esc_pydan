@@ -775,7 +775,8 @@ class fit_peaks:
             plt.plot(x, Bi2112_pdf, color=c[2111], label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf))            
             plt.annotate("Po212 ROI\nN=%d"%(NPo212),xy=(9,10))
             plt.xlim(5.5,9.5)
-            plt.ylim(0,1.1*max((max(Po218_pdf),max(Po216_pdf),max(Po214_pdf),max(Bi2111_pdf))))
+            xroi = numpy.where(numpy.logical_and(x>5.5,x<9.5))
+            plt.ylim(0,1.1*max((max(Po218_pdf),max(Po216_pdf),max(Po214_pdf),max(Bi2111_pdf),max(self.sum_spec[xroi]))))
             plt.legend()
             
             plt.figure(figsize=(9,4))
@@ -789,7 +790,8 @@ class fit_peaks:
             plt.plot(x, Bi2112_pdf, color=c[2112], label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf)) 
             plt.legend()
             plt.xlim(5.6,6.3)
-            plt.ylim(-0.5,1.1*max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)))
+            xroi = numpy.where(numpy.logical_and(x>5.6,x<6.3))
+            plt.ylim(-0.5,1.1*max(max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)),max(self.sum_spec[xroi])))
             plt.title("Po218 and Bi212 alpha peaks fit")
 
             if('Bi211' in self.alpha_list):
@@ -806,7 +808,8 @@ class fit_peaks:
                 plt.plot(x, Po215_pdf, color=c[215], label='Po215=%.1f'%numpy.sum(Po215_pdf))
                 plt.legend()
                 plt.xlim(6.2,7.5)
-                plt.ylim(-0.5,1.1*max(max(Bi2111_pdf),max(Bi2112_pdf),max(Po215_pdf)))
+                xroi = numpy.where(numpy.logical_and(x>6.2,x<7.5))
+                plt.ylim(-0.5,1.1*max(max(Bi2111_pdf),max(Bi2112_pdf),max(Po215_pdf),max(self.sum_spec[xroi])))
                 plt.title("Po218 and Bi212 alpha peaks fit")
 
             plt.figure(figsize=(9,4))
