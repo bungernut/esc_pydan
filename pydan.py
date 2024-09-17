@@ -875,7 +875,7 @@ class fit_chain:
     """
     This class takes alpha-counts vs time, and determines the best initial values for the Bateman equations
     """
-    def __init__(self, peak_fits, verbose=False):
+    def __init__(self, peak_fits, mask_intervals=None, verbose=False):
         self.verbose = verbose
         self.idata = peak_fits.idata
         self.livetime = peak_fits.livetime
@@ -909,6 +909,11 @@ class fit_chain:
         self.get_Th_chain_matrix()
         self.generate_alpha_pdfs()
         self.bin_idata()
+        if mask_intervals is None:
+            self.mask_intervals =  numpy.ones((self.inum))
+        else: #masks a given amount of intervals in the data without affecting the decaying fit 
+            self.mask_intervals =  mask_intervals
+
 
     def bin_idata(self):
         """
@@ -938,7 +943,7 @@ class fit_chain:
 
     def ComputeNLL(self, v):
         model = self.data_model(v[0], v[1], v[2], v[3], v[4])
-        mask = numpy.where(model > 0.0)
+        mask = numpy.where((numpy.logical_and(model > 0.0, numpy.tile(self.mask_intervals,(model.shape[1],1)).T > 0.0))) 
         nll = numpy.sum( model[mask] - self.idata_binned[mask] * numpy.log(model[mask]) )
         return nll 
 
