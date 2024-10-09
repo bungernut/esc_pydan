@@ -265,9 +265,7 @@ class waveform_data:
         mask = numpy.where(wf['x']<-1e-6)
         grad = numpy.gradient(wf['y'][mask])
         peaks = self.unique_within( numpy.where( grad > thresh )[0],5)
-        self.peaks_grad_thresh = thresh
         self.peaks = peaks
-        self.grad_peak_vals = grad 
     
     def fit_wf(self, wf):
         """
@@ -288,7 +286,9 @@ class waveform_data:
         else:
             # For cases where the grad finds more peaks over the threshold than 1, 
             # checks the highest grad value for each bin
-            index_max = numpy.argmax(self.grad_peak_vals[self.peaks])
+            mask = numpy.where(wf['x']<-1e-6)
+            grad = numpy.gradient(wf['y'][mask])
+            index_max = numpy.argmax(grad[self.peaks])
             self.x0_Bi = wf['x'][self.peaks[index_max]]
 
 
