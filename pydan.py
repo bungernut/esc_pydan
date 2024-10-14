@@ -910,7 +910,7 @@ class fit_chain:
         self.generate_alpha_pdfs()
         self.bin_idata()
         if mask_intervals is None:
-            self.mask_intervals =  numpy.ones((self.inum))
+            self.mask_intervals =  numpy.zeros((self.inum))
         else: #masks a given amount of intervals in the data without affecting the decaying fit 
             self.mask_intervals =  mask_intervals
 
@@ -943,7 +943,7 @@ class fit_chain:
 
     def ComputeNLL(self, v):
         model = self.data_model(v[0], v[1], v[2], v[3], v[4])
-        mask = numpy.where((numpy.logical_and(model > 0.0, numpy.tile(self.mask_intervals,(model.shape[1],1)).T > 0.0))) 
+        mask = numpy.where((numpy.logical_and(model > 0.0, numpy.tile(self.mask_intervals,(model.shape[1],1)).T < 1 ))) 
         nll = numpy.sum( model[mask] - self.idata_binned[mask] * numpy.log(model[mask]) )
         return nll 
 
