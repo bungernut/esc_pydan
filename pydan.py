@@ -615,11 +615,14 @@ class fit_peaks:
         # Each of these is an array of values that are the fit curves for every peak
         return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3+yBi211_1+yBi211_2+yPo215)
 
-    def residual(self, parms, data):
-        # When called by lmfit_peaks(), the difference between the data and fit is minimized iteratively
-        data = data*numpy.where(self.channel_energy>3,1,0)*numpy.where(self.channel_energy<8,1,0) #TODO fix hard coded
-        return self.lmfit_multi_peak_fun(parms) - data
-    
+    def residual_NLL(self, parms, data):
+        energy_mask = (self.channel_energy > 3) & (self.channel_energy < 8)
+        data = data * energy_mask
+        model_values = self.lmfit_multi_peak_fun(parms)
+        valid_mask = data > 0
+        nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask]))
+        return nll
+        
     def lmfit_peaks(self, recalibrate=True):
         """
         Need to run multi_peak_fit() first to get initial conditions and also need a ESC calibration
@@ -651,7 +654,7 @@ class fit_peaks:
         p.add("NPo212", value=sum(self.sum_spec[
             numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
         # Iterates to find best fit, minimizes the diff between fit and data and returns best fit curve
-        self.lmfit_out = lmfit.minimize(self.residual, p, args=(self.sum_spec,))
+        self.lmfit_out = lmfit.minimize(self.residual_NLL, p, args=(self.sum_spec,), method='scalar_minimize')
         if self.verbose:
             print(self.lmfit_out)
         if recalibrate:
