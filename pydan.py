@@ -7,7 +7,6 @@ import scipy.signal
 from matplotlib import pyplot as plt
 from matplotlib import dates as dates
 from matplotlib.colors import LogNorm
-import lmfit
 import iminuit
 import pickle
 import tqdm
@@ -496,7 +495,8 @@ class fit_peaks:
         self.nchan = rundata.nchan
         self.inum = rundata.inum
         self.sum_spec = rundata.sum_spec
-        self.alpha_list = [] #['Po210','Po214','Po218','Po216','Po212']
+        self.alpha_list = ['Po210','Po218','Po216','Po214','Po212'] # this is basically saying we always do FOURFREE 
+        # possibilites are ['Po210','Po214','Po218','Po216','Po212','Po215?']
         self.esc_calib = None # Holds calibration parameters
         self.mask_cut = 0.01 #Cutoff for a PDF to result in a count
 
@@ -572,96 +572,113 @@ class fit_peaks:
         Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
         return Y
 
-    def lmfit_multi_peak_fun(self, parms):
+    def multi_peak_fun(self, parms):
         """
         Unpack parameters: extract .value attribute for each parameter
         
         Plots gaussians with old energy chan values and then recalibrates. 
         Also only used in lmfit_peaks() to minimize the difference between fit and data.
         """
-        parvals = parms.valuesdict()
         x = (numpy.arange(self.nchan)-parvals["x_b"])/parvals["x_m"]
-        APo210 = parvals['APo210']
-        APo218 = parvals['APo218']
-        APo214 = parvals['APo214']
-        APo216 = parvals['APo216']
-        NPo212 = parvals['NPo212']
-        NBi211 = parvals['NBi211']
-        APo215 = parvals['APo215']
-        GausW  = parvals['GausW']
-        LornW  = parvals['LornW']
-        yPo210 = self.fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
-        yPo218 = self.fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
-        yPo214 = self.fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
-        yPo216 = self.fun_gaus_lornz(x,APo216,decay_data["Po216"][0]['energy'],GausW,LornW)
         
-        # This is the integral of a alpha-peak with this resolution and a peak-height of 1
-        # This is used to set the peak heights of the Bi212 peaks from NPo212
-        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
-        ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
-        ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
-        ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
-        yBi212_1 = self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
-        yBi212_2 = self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
-        yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
+        if 'Po210' in self._fit_parm_list:
+            E210 = APo210,decay_data["Po210"][0]['energy']
+            yPo210 = self.fun_gaus_lornz(x,E210,
+        # parvals = parms.valuesdict() # this is LMFIt also
+        # x = (numpy.arange(self.nchan)-parvals["x_b"])/parvals["x_m"]
+        # APo210 = parvals['APo210']
+        # APo218 = parvals['APo218']
+        # APo214 = parvals['APo214']
+        # APo216 = parvals['APo216']
+        # NPo212 = parvals['NPo212']
+        # NBi211 = parvals['NBi211']
+        # APo215 = parvals['APo215']
+        # GausW  = parvals['GausW']
+        # LornW  = parvals['LornW']
+        # yPo210 = self.fun_gaus_lornz(x,APo210,decay_data["Po210"][0]['energy'],GausW,LornW)
+        # yPo218 = self.fun_gaus_lornz(x,APo218,decay_data["Po218"][0]['energy'],GausW,LornW)
+        # yPo214 = self.fun_gaus_lornz(x,APo214,decay_data["Po214"][0]['energy'],GausW,LornW)
+        # yPo216 = self.fun_gaus_lornz(x,APo216,decay_data["Po216"][0]['energy'],GausW,LornW)
         
-        # For the Actinium chain
-        yPo215 = self.fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
-        ABi211_1 = NBi211/int_alpha_pdf*decay_data['Bi211'][0]['BR']
-        ABi211_2 = NBi211/int_alpha_pdf*decay_data['Bi211'][1]['BR']
-        yBi211_1 = self.fun_gaus_lornz(x,ABi211_1,decay_data["Bi211"][0]['energy'],GausW,LornW)
-        yBi211_2 = self.fun_gaus_lornz(x,ABi211_2,decay_data["Bi211"][1]['energy'],GausW,LornW)
+        # # This is the integral of a alpha-peak with this resolution and a peak-height of 1
+        # # This is used to set the peak heights of the Bi212 peaks from NPo212
+        # int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        # ABi212_1 = NPo212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
+        # ABi212_2 = NPo212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
+        # ABi212_3 = NPo212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
+        # yBi212_1 = self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
+        # yBi212_2 = self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
+        # yBi212_3 = self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW)
+        
+        # # For the Actinium chain
+        # yPo215 = self.fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
+        # ABi211_1 = NBi211/int_alpha_pdf*decay_data['Bi211'][0]['BR']
+        # ABi211_2 = NBi211/int_alpha_pdf*decay_data['Bi211'][1]['BR']
+        # yBi211_1 = self.fun_gaus_lornz(x,ABi211_1,decay_data["Bi211"][0]['energy'],GausW,LornW)
+        # yBi211_2 = self.fun_gaus_lornz(x,ABi211_2,decay_data["Bi211"][1]['energy'],GausW,LornW)
 
-        # Each of these is an array of values that are the fit curves for every peak
+        # # Each of these is an array of values that are the fit curves for every peak
         return (yPo210+yPo218+yPo214+yPo216+yBi212_1+yBi212_2+yBi212_3+yBi211_1+yBi211_2+yPo215)
 
-    def residual_NLL(self, parms, data):
+    def spec_residual_NLL(self, parms, data):
         energy_mask = (self.channel_energy > 3) & (self.channel_energy < 8)
         data = data * energy_mask
-        model_values = self.lmfit_multi_peak_fun(parms)
+        model_values = self.multi_peak_fun(parms)
         valid_mask = data > 0
         nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask]))
         return nll
         
-    def lmfit_peaks(self, recalibrate=True):
+    def fit_peaks(self, recalibrate=True):
         """
         Need to run multi_peak_fit() first to get initial conditions and also need a ESC calibration
         This is done with linear_energy_fit_multipoint()
         TODO: Add floating energy scale eventually and ways to toggle various parts of the fit
         TODO: FIX hardcoded Po212 ROI
+        x_m, x_b, GausW, LornW, A210, A218, A216, A215, A214
+        maybe make a new ._fit_peaks attribute incase the user one changes which would cause chaos
         """
-        p = lmfit.Parameters()
+        self._fit_parm_list = ['x_m', 'x_b', 'GausW', 'LornW']
+        self._fit_initial_conditions = [self.esc_calib['m'], self.esc_calib['b'], 0.03, 0.08]
+        for alpha in self.alpha_list:
+            self._fit_parm_list.append(alpha) #Keep track of the fit parameter order
+            alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+            self._fit_initial_conditions.append(alpha_chn) #keep track of ICs given
+        
+        
+
+        # p = lmfit.Parameters()
         # Energy Calibration Parameters
-        p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
-        p.add("x_b",value=self.esc_calib['b'],vary=True)
+        # p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
+        # p.add("x_b",value=self.esc_calib['b'],vary=True)
         # ESC Response
-        p.add("GausW",value=0.03,min=0)
-        p.add("LornW",value=0.08,min=0)
+        # p.add("GausW",value=0.03,min=0)
+        # p.add("LornW",value=0.08,min=0)
         # Alpha Peak Heights
-        for alpha in ['Po210','Po218','Po216','Po215','Po214']:
-            if alpha in self.alpha_list:
-                alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-                p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
-            else:
-                p.add("A"+alpha, value=0.0, vary=False)
-        # Special case for Bi211 which has 2 peaks with a known branching ratio
-        if 'Bi211' in self.alpha_list:
-            alpha_chn = decay_data["Bi211"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-            p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
-        else:
-            p.add("NBi211", value=0.0, vary=False)
-        # Special case for Po212, which we will set it's N by ROI method
-        p.add("NPo212", value=sum(self.sum_spec[
-            numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
-        # Iterates to find best fit, minimizes the diff between fit and data and returns best fit curve
-        self.lmfit_out = lmfit.minimize(self.residual_NLL, p, args=(self.sum_spec,), method='scalar_minimize')
-        if self.verbose:
-            print(self.lmfit_out)
-        if recalibrate:
-            print("Recalibrated Energy Scale based on fit m=%.3f b=%.3f"%\
-                (self.lmfit_out.params["x_m"].value, self.lmfit_out.params["x_b"].value))
-            self.esc_calib = {'m':self.lmfit_out.params["x_m"].value,'b':self.lmfit_out.params["x_b"].value}
-            self.channel_energy = (numpy.arange(self.nchan)-self.esc_calib['b'])/self.esc_calib['m']
+        # for alpha in ['Po210','Po218','Po216','Po215','Po214']:
+        #     if alpha in self.alpha_list:
+        #         alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+        #         p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
+        #     else:
+        #         p.add("A"+alpha, value=0.0, vary=False)
+        # # Special case for Bi211 which has 2 peaks with a known branching ratio
+        # if 'Bi211' in self.alpha_list:
+        #     alpha_chn = decay_data["Bi211"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
+        #     p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
+        # else:
+        #     p.add("NBi211", value=0.0, vary=False)
+        # # Special case for Po212, which we will set it's N by ROI method
+        # p.add("NPo212", value=sum(self.sum_spec[
+        #     numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
+        # # Iterates to find best fit, minimizes the diff between fit and data and returns best fit curve
+        # self.lmfit_out = lmfit.minimize(self.residual_NLL, p, args=(self.sum_spec,), method='scalar_minimize')
+        # if self.verbose:
+        #     print(self.lmfit_out)
+        # if recalibrate:
+        #     print("Recalibrated Energy Scale based on fit m=%.3f b=%.3f"%\
+        #         (self.lmfit_out.params["x_m"].value, self.lmfit_out.params["x_b"].value))
+        #     self.esc_calib = {'m':self.lmfit_out.params["x_m"].value,'b':self.lmfit_out.params["x_b"].value}
+        #     self.channel_energy = (numpy.arange(self.nchan)-self.esc_calib['b'])/self.esc_calib['m']
+
     
     def make_lmfit_pdfs(self, verbose=False):
         """
