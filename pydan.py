@@ -612,7 +612,7 @@ class fit_peaks:
         nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask]))
         return nll
         
-    def fit_peaks(self, **kwargs):
+    def fit_peaks(self, *args):
         """
         Need a ESC calibration by running linear_energy_fit_multipoint() 
          to fill self.esc_calib['m'], self.esc_calib['b']
@@ -623,16 +623,16 @@ class fit_peaks:
         """
         self._fit_parms_init = {'x_m':self.esc_calib['m'], 'x_b':self.esc_calib['b'], 'GausW':0.03, 'LornW':0.08}
         #self._fit_initial_conditions = [self.esc_calib['m'], self.esc_calib['b'], 0.03, 0.08]
-        if 'Po210' in kwargs.keys():
+        if 'Po210' in args:
             alpha_chn = decay_data['Po210'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A210'] = max(1,self.sum_spec[int(alpha_chn)])
-        if 'Rn222' in kwargs.keys():
+        if 'Rn222' in args:
             # Fitting the Po218 and Po214 peaks
             alpha_chn = decay_data['Po218'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A218'] = max(1,self.sum_spec[int(alpha_chn)])
             alpha_chn = decay_data['Po214'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A214'] = max(1,self.sum_spec[int(alpha_chn)])
-        if 'Rn220' in kwargs.keys():
+        if 'Rn220' in args:
             alpha_chn = decay_data['Po216'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A216'] = max(1,self.sum_spec[int(alpha_chn)])
             self._fit_parms_init['N212'] = self.sum_spec[numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]
@@ -647,7 +647,7 @@ class fit_peaks:
         print(self.peak_fit.params)
         self.peak_fit.migrad()
         self.peak_fit.minos()
-        
+
         # p = lmfit.Parameters()
         # Energy Calibration Parameters
         # p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
