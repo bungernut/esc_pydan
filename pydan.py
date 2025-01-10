@@ -637,6 +637,7 @@ class fit_peaks:
             self._fit_parms_init['A216'] = max(1,self.sum_spec[int(alpha_chn)])
             self._fit_parms_init['N212'] = self.sum_spec[numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]
         # Setup Minuit Object
+        print(self._fit_parms_init)
         self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, **self._fit_parms_init)
         self.peak_fit.limits['x_m'] = (0, None)
         for k in ['A210','A218','A214','A216']:
