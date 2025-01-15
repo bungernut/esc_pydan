@@ -572,28 +572,28 @@ class fit_peaks:
         Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
         return Y
 
-    def multi_peak_fun(self, x_m, x_b, GausW, LornW, **kwargs):
+    def multi_peak_fun(self, x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212): #x_m, x_b, GausW, LornW, **kwargs):
         """
         Builds complete spectrum of peaks from fitting parameter values
         Called by fit_peaks: 
         required: x_m, x_b, GausW, LornW
         Optional:  A210, A218, A216, A214, N212
         """
-        x = (numpy.arange(self.nchan) - x_b) / x_m
+        x = (numpy.arange(self.nchan) - x_b ) / x_m
         y = numpy.zeros(x.size)
-        for a in ['A210', 'A218', 'A216', 'A214']:
-            if a in kwargs.keys():
-                alpha_E = decay_data['Po'+a[1:]][0]['energy'] 
-                y += self.fun_gaus_lornz(x, kwargs[a], alpha_E, GausW, LornW)
+        #alpha_E = decay_data['Po'+a[1:]][0]['energy'] 
+        y += self.fun_gaus_lornz(x, A210, decay_data['Po210'][0]['energy'], GausW, LornW)
+        y += self.fun_gaus_lornz(x, A218, decay_data['Po218'][0]['energy'], GausW, LornW)
+        y += self.fun_gaus_lornz(x, A216, decay_data['Po216'][0]['energy'], GausW, LornW)
+        y += self.fun_gaus_lornz(x, A214, decay_data['Po214'][0]['energy'], GausW, LornW)
         
-        if 'N212' in kwargs.keys():
-            int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
-            ABi212_1 = kwargs['N212']/int_alpha_pdf * decay_data["Bi212"][1]['BR']
-            ABi212_2 = kwargs['N212']/int_alpha_pdf * decay_data["Bi212"][2]['BR']
-            ABi212_3 = kwargs['N212']/int_alpha_pdf * decay_data["Bi212"][3]['BR']
-            y += self.fun_gaus_lornz(x,ABi212_1,decay_data["Bi212"][1]['energy'],GausW,LornW)
-            y += self.fun_gaus_lornz(x,ABi212_2,decay_data["Bi212"][2]['energy'],GausW,LornW)
-            y += self.fun_gaus_lornz(x,ABi212_3,decay_data["Bi212"][3]['energy'],GausW,LornW) 
+        int_alpha_pdf = numpy.sum(self.fun_gaus_lornz(x, 1.0, 5.5, GausW, LornW))
+        ABi212_1 = N212/int_alpha_pdf * decay_data["Bi212"][1]['BR']
+        ABi212_2 = N212/int_alpha_pdf * decay_data["Bi212"][2]['BR']
+        ABi212_3 = N212/int_alpha_pdf * decay_data["Bi212"][3]['BR']
+        y += self.fun_gaus_lornz(x, ABi212_1, decay_data["Bi212"][1]['energy'], GausW, LornW)
+        y += self.fun_gaus_lornz(x, ABi212_2, decay_data["Bi212"][2]['energy'], GausW, LornW)
+        y += self.fun_gaus_lornz(x, ABi212_3, decay_data["Bi212"][3]['energy'], GausW, LornW)
         
         # TODO For the Actinium chain (TODO fix from rmfit branch)
         # yPo215 = self.fun_gaus_lornz(x,APo215,decay_data["Po215"][0]['energy'],GausW,LornW)
@@ -604,10 +604,10 @@ class fit_peaks:
 
         return y
 
-    def peak_fit_NLL(self, **kwargs):
+    def peak_fit_NLL(self, x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212):
         energy_mask = (self.channel_energy > 3) & (self.channel_energy < 8)
         data = self.sum_spec * energy_mask
-        model_values = self.multi_peak_fun(kwargs)
+        model_values = self.multi_peak_fun(x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212)
         valid_mask = model_values > 0
         nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask]))
         return nll
@@ -626,29 +626,56 @@ class fit_peaks:
         if 'Po210' in args:
             alpha_chn = decay_data['Po210'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A210'] = max(1,self.sum_spec[int(alpha_chn)])
+        else:
+            self._fit_parms_init['A210'] = 0
+        
         if 'Rn222' in args:
             # Fitting the Po218 and Po214 peaks
             alpha_chn = decay_data['Po218'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A218'] = max(1,self.sum_spec[int(alpha_chn)])
             alpha_chn = decay_data['Po214'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A214'] = max(1,self.sum_spec[int(alpha_chn)])
+        else:
+            self._fit_parms_init['A218'] = 0
+            self._fit_parms_init['A214'] = 0
+        
         if 'Rn220' in args:
             alpha_chn = decay_data['Po216'][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
             self._fit_parms_init['A216'] = max(1,self.sum_spec[int(alpha_chn)])
-            self._fit_parms_init['N212'] = self.sum_spec[numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]
+            self._fit_parms_init['N212'] = numpy.sum(self.sum_spec[numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)])
+        else:
+            self._fit_parms_init['A216'] = 0
+            self._fit_parms_init['N212'] = 0
+        
         # Setup Minuit Object
         print(self._fit_parms_init)
-        self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, **self._fit_parms_init)
+        # self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, \
+        #     tuple(self._fit_parms_init.values()), name=(self._fit_parms_init.keys()))
+        self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, \
+                                       x_m = self._fit_parms_init['x_m'], x_b = self._fit_parms_init['x_b'], \
+                                       GausW = self._fit_parms_init['GausW'], LornW = self._fit_parms_init['LornW'], \
+                                       A210 = self._fit_parms_init['A210'], \
+                                       A218 = self._fit_parms_init['A218'], A214 = self._fit_parms_init['A214'], \
+                                       A216 = self._fit_parms_init['A216'], N212 = self._fit_parms_init['N212'] \
+                                      ) 
+
         self.peak_fit.limits['x_m'] = (0, None)
         for k in ['A210','A218','A214','A216']:
             if k in self._fit_parms_init.keys():
                 self.peak_fit.limits[k] = (0, None)
         if 'N210' in self._fit_parms_init.keys():
             self.peak_fit.fixed['N210'] = True
-        print(self.peak_fit.params)
+        if 'Po210' not in args:
+            self.peak_fit.fixed['A210'] = True
+        if 'Rn220' not in args:
+            self.peak_fit.fixed['A216'] = True
+            #self.peak_fit.fixed['N212'] = True
+        if 'Rn220' not in args:
+            self.peak_fit.fixed['A218'] = True
+            self.peak_fit.fixed['A214'] = True
         self.peak_fit.migrad()
         self.peak_fit.minos()
-
+        
         # p = lmfit.Parameters()
         # Energy Calibration Parameters
         # p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
