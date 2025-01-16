@@ -669,13 +669,13 @@ class fit_peaks:
             self.peak_fit.fixed['A210'] = True
         if 'Rn220' not in args:
             self.peak_fit.fixed['A216'] = True
-            #self.peak_fit.fixed['N212'] = True
+            self.peak_fit.fixed['N212'] = True
         if 'Rn220' not in args:
             self.peak_fit.fixed['A218'] = True
             self.peak_fit.fixed['A214'] = True
         self.peak_fit.migrad()
         self.peak_fit.minos()
-        
+
         # p = lmfit.Parameters()
         # Energy Calibration Parameters
         # p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
