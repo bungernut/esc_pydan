@@ -648,9 +648,7 @@ class fit_peaks:
             self._fit_parms_init['N212'] = 0
         
         # Setup Minuit Object
-        print(self._fit_parms_init)
-        # self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, \
-        #     tuple(self._fit_parms_init.values()), name=(self._fit_parms_init.keys()))
+        # print(self._fit_parms_init)
         self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, \
                                        x_m = self._fit_parms_init['x_m'], x_b = self._fit_parms_init['x_b'], \
                                        GausW = self._fit_parms_init['GausW'], LornW = self._fit_parms_init['LornW'], \
@@ -675,39 +673,38 @@ class fit_peaks:
             self.peak_fit.fixed['A214'] = True
         self.peak_fit.migrad()
         self.peak_fit.minos()
+        
+        self.peak_pdf = {}
+        self.peak_pdf['Po210'] = self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['A210'], \
+                                                     decay_data['Po210'][0]['energy'], \
+                                                     self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        
+        self.peak_pdf['Po218'] = self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['A218'], \
+                                                     decay_data['Po218'][0]['energy'], \
+                                                     self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        self.peak_pdf['Po214'] = self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['A214'], \
+                                                     decay_data['Po214'][0]['energy'], \
+                                                     self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        
+        self.peak_pdf['Po216'] = self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['A216'], \
+                                                     decay_data['Po216'][0]['energy'], \
+                                                     self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        norm = 1.0/numpy.sum(self.fun_gaus_lornz(self.channel_energy, 1.0, 5.5, self.peak_fit.values['GausW'], self.peak_fit.values['LornW']))
+        self.peak_pdf['Bi2121'] = norm * decay_data["Bi212"][1]['BR'] * \
+                                  self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['N212'], \
+                                                      decay_data['Bi212'][1]['energy'], \
+                                                      self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        self.peak_pdf['Bi2122'] = norm * decay_data["Bi212"][2]['BR'] * \
+                                  self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['N212'], \
+                                                      decay_data['Bi212'][2]['energy'], \
+                                                      self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        self.peak_pdf['Bi2123'] = norm * decay_data["Bi212"][1]['BR'] * \
+                                  self.fun_gaus_lornz(self.channel_energy, self.peak_fit.values['N212'], \
+                                                      decay_data['Bi212'][3]['energy'], \
+                                                      self.peak_fit.values['GausW'], self.peak_fit.values['LornW'])
+        self.peak_pdf['sum'] = self.peak_pdf['Po210'] +  self.peak_pdf['Po218'] + self.peak_pdf['Po214'] + \
+                               self.peak_pdf['Po216'] + self.peak_pdf['Bi2121'] + self.peak_pdf['Bi2122'] + self.peak_pdf['Bi2123']        
 
-        # p = lmfit.Parameters()
-        # Energy Calibration Parameters
-        # p.add("x_m",value=self.esc_calib['m'],vary=True,min=0)
-        # p.add("x_b",value=self.esc_calib['b'],vary=True)
-        # ESC Response
-        # p.add("GausW",value=0.03,min=0)
-        # p.add("LornW",value=0.08,min=0)
-        # Alpha Peak Heights
-        # for alpha in ['Po210','Po218','Po216','Po215','Po214']:
-        #     if alpha in self.alpha_list:
-        #         alpha_chn = decay_data[alpha][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-        #         p.add("A"+alpha, value=max(1,self.sum_spec[int(alpha_chn)]), vary=True, min=0)
-        #     else:
-        #         p.add("A"+alpha, value=0.0, vary=False)
-        # # Special case for Bi211 which has 2 peaks with a known branching ratio
-        # if 'Bi211' in self.alpha_list:
-        #     alpha_chn = decay_data["Bi211"][0]['energy']*self.esc_calib['m'] + self.esc_calib['b']
-        #     p.add("NBi211", value=max(1,self.sum_spec[int(alpha_chn)]/0.83), vary=True, min=0)
-        # else:
-        #     p.add("NBi211", value=0.0, vary=False)
-        # # Special case for Po212, which we will set it's N by ROI method
-        # p.add("NPo212", value=sum(self.sum_spec[
-        #     numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)]), vary=False) 
-        # # Iterates to find best fit, minimizes the diff between fit and data and returns best fit curve
-        # self.lmfit_out = lmfit.minimize(self.residual_NLL, p, args=(self.sum_spec,), method='scalar_minimize')
-        # if self.verbose:
-        #     print(self.lmfit_out)
-        # if recalibrate:
-        #     print("Recalibrated Energy Scale based on fit m=%.3f b=%.3f"%\
-        #         (self.lmfit_out.params["x_m"].value, self.lmfit_out.params["x_b"].value))
-        #     self.esc_calib = {'m':self.lmfit_out.params["x_m"].value,'b':self.lmfit_out.params["x_b"].value}
-        #     self.channel_energy = (numpy.arange(self.nchan)-self.esc_calib['b'])/self.esc_calib['m']
 
     
     # def make_lmfit_pdfs(self, verbose=False):
