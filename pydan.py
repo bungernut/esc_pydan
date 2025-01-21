@@ -572,7 +572,7 @@ class fit_peaks:
         Y[mask_lorn] = alpha_A * (lw/2.)**2. / ((X[mask_lorn]-alpha_e)**2. + (lw/2.)**2.)
         return Y
 
-    def multi_peak_fun(self, x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212): #x_m, x_b, GausW, LornW, **kwargs):
+    def multi_peak_fun(self, x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212):
         """
         Builds complete spectrum of peaks from fitting parameter values
         Called by fit_peaks: 
@@ -621,6 +621,7 @@ class fit_peaks:
         [x_m, x_b, GausW, LornW, A210, A218, A216, A214, N212]
         maybe make a new ._fit_peaks attribute incase the user one changes which would cause chaos
         """
+        self._fit_args = args
         self._fit_parms_init = {'x_m':self.esc_calib['m'], 'x_b':self.esc_calib['b'], 'GausW':0.03, 'LornW':0.08}
         #self._fit_initial_conditions = [self.esc_calib['m'], self.esc_calib['b'], 0.03, 0.08]
         if 'Po210' in args:
@@ -725,38 +726,68 @@ class fit_peaks:
             plt.ylim(-0.5,1.1*max(max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)),max(self.sum_spec[xroi])))
             plt.title("Po218 and Bi212 alpha peaks fit")
 
+    
+    def fit_idata_NLL(self, A0, A8, A21, A22, A23, A6, A4):
+        data = self._ifit_data
+        pdf0 = self.peak_pdf['Po210']/sum(self.peak_pdf['Po210'])
+        pdf8 = self.peak_pdf['Po218']/sum(self.peak_pdf['Po218'])
+        pdf4 = self.peak_pdf['Po214']/sum(self.peak_pdf['Po214'])
+        pdf6 = self.peak_pdf['Po216']/sum(self.peak_pdf['Po216'])
+        pdf21 = self.peak_pdf['Bi2121']/sum(self.peak_pdf['Bi2121'])
+        pdf22 = self.peak_pdf['Bi2122']/sum(self.peak_pdf['Bi2122'])
+        pdf23 = self.peak_pdf['Bi2123']/sum(self.peak_pdf['Bi2123'])
+        model = A0*pdf0 + A8*pdf8 + A21*pdf21 + A22*pdf22 + A23*pdf23 + A6*pdf6 + A4*pdf4
+        mask = model > 0
+        return numpy.sum(model[mask] - data[mask]*numpy.log(model[mask]))
+
+
     def compute_alpha_counts(self):
         """
+        NOTE: THIS WORKS BUT IT DOES NOT ACCURATLY PRODUCE COUNTS THAT MAKE SENSE.
+        This is because the ROI's are not completely orthagonal i.e. Bi212 and Po218
+        There is no way to know what count is what alpha...
+
         Get number of counts for each of the peaks for each time spectra.
-        This uses the alpha-probability-densitiy-functions computed by the 
-        make_lmfit_pdfs() method. 
-        Alpha counts are then produced by multipling idata with each PDF.
         USEAGE: compute_alpha_counts().
         RESULT: alpha_counts{} and alpha_cph{} are populated per alpha in alpha_list.
+        nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask]))
+        self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, \
+                                       x_m = self._fit_parms_init['x_m'], x_b = self._fit_parms_init['x_b'], \
+                                       GausW = self._fit_parms_init['GausW'], LornW = self._fit_parms_init['LornW'], \
+                                       A210 = self._fit_parms_init['A210'], \
+                                       A218 = self._fit_parms_init['A218'], A214 = self._fit_parms_init['A214'], \
+                                       A216 = self._fit_parms_init['A216'], N212 = self._fit_parms_init['N212'] \
+                                      ) 
+        def multi_peak_fun(self, x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212):
+        def fun_gaus_lornz(self, X, alpha_A, alpha_e, gw, lw):
         """
-        self.alpha_counts = {}
-        self.alpha_cph = {}
-        self.alpha_cps = {}
-        
-        for alpha in self.alpha_list:
-            if alpha == "Po212":
-                pdf = self.alpha_mask["All212"]
-            elif alpha == 'Bi211':
-                pdf = self.alpha_mask["All211"]
+        self.ifit = []
+        #for a in ['Po210','Po218','Po216','Po214']:
+        for i in range(self.inum):
+            self._ifit_data  = self.idata[i,:]
+            N2 = numpy.sum(self._ifit_data[numpy.argmax(self.channel_energy>8):numpy.argmax(self.channel_energy>9.25)])    
+            if 'Po210' in self._fit_args:
+                iA0 = 1
+            else: iA0 = 0
+            if 'Rn222' in self._fit_args:
+                iA8 = iA4 = 1
             else:
-                pdf = self.alpha_mask[alpha]
-            for i in numpy.arange(0,self.inum):
-                if i==0: 
-                    self.alpha_counts[alpha] = numpy.zeros(self.inum)
-                    self.alpha_cph[alpha] = numpy.zeros(self.inum)
-                    self.alpha_cps[alpha] = numpy.zeros(self.inum)
-                self.alpha_counts[alpha][i] = numpy.sum(pdf * self.idata[i])
-                self.alpha_cph[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] *3600.0
-                self.alpha_cps[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] 
+                iA8 = iA4 = 0
+            if 'Rn220' in self._fit_args:
+                iA6 = iA21 = iA22 = iA23 = 1
+            else:
+                iA6 = iA21 = iA22 = iA23 = 0
+            ifit = iminuit.Minuit(self.fit_idata_NLL, A0=iA0, A8=iA8, A21=iA21, A22=iA22, A23=iA23, A6=iA6, A4=iA4)
+            for k in ['A0','A8','A21','A22','A23','A6','A4']:
+                ifit.limits[k] = (0, None)
+            ifit.migrad()
+            ifit.minos()
+            self.ifit.append(ifit)
+
     
     def roi_count(self,chn_start,chn_stop):
         """
-        I produce a list of the counts in each spectrum of the esc_run between two channels (inclusive).
+        Produce a list of the counts in each spectrum of the esc_run between two channels (inclusive).
         USEAGE: roi_counts(chanel_start, channel_stop)
         Functionally: [counts.append(numpy.sum(spec[chn_start:chn_stop+1])) for spec in idata]
         """
