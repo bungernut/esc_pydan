@@ -605,11 +605,16 @@ class fit_peaks:
         return y
 
     def peak_fit_NLL(self, x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212):
-        energy_mask = (self.channel_energy > 3) & (self.channel_energy < 8)
+        if hasattr(self, "energy_mask"):
+            energy_mask = self.energy_mask
+        else:
+            energy_mask = (self.channel_energy > 4.5) & (self.channel_energy < 8)
         data = self.sum_spec * energy_mask
         model_values = self.multi_peak_fun(x_m, x_b, GausW, LornW, A210, A218, A214, A216, N212)
-        valid_mask = model_values > 0
-        nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask]))
+        valid_mask = (model_values > 0) & energy_mask
+        nll = numpy.sum(model_values[valid_mask] - data[valid_mask] * numpy.log(model_values[valid_mask])) 
+        self.peak_fit_NLL_vals.append(nll)
+        self.valid_mask = valid_mask
         return nll
         
     def fit_peaks(self, *args):
@@ -650,6 +655,7 @@ class fit_peaks:
         
         # Setup Minuit Object
         # print(self._fit_parms_init)
+        self.peak_fit_NLL_vals = []
         self.peak_fit = iminuit.Minuit(self.peak_fit_NLL, \
                                        x_m = self._fit_parms_init['x_m'], x_b = self._fit_parms_init['x_b'], \
                                        GausW = self._fit_parms_init['GausW'], LornW = self._fit_parms_init['LornW'], \
@@ -657,8 +663,12 @@ class fit_peaks:
                                        A218 = self._fit_parms_init['A218'], A214 = self._fit_parms_init['A214'], \
                                        A216 = self._fit_parms_init['A216'], N212 = self._fit_parms_init['N212'] \
                                       ) 
+        # self.peak_fit.tol = 0.0001
+        self.peak_fit.errordef = iminuit.Minuit.LIKELIHOOD
+        # self.peak_fit.strategy = 2
 
         self.peak_fit.limits['x_m'] = (0, None)
+        self.peak_fit.fixed['N212'] = True # Computed by counts in ROI
         for k in ['A210','A218','A214','A216']:
             if k in self._fit_parms_init.keys():
                 self.peak_fit.limits[k] = (0, None)
@@ -668,7 +678,6 @@ class fit_peaks:
             self.peak_fit.fixed['A210'] = True
         if 'Rn220' not in args:
             self.peak_fit.fixed['A216'] = True
-            self.peak_fit.fixed['N212'] = True
         if 'Rn220' not in args:
             self.peak_fit.fixed['A218'] = True
             self.peak_fit.fixed['A214'] = True
@@ -676,6 +685,8 @@ class fit_peaks:
         self.peak_fit.minos()
         
         self.peak_pdf = {}
+        # Re-calibrate the energy scale with the fitted slope and intercept
+        self.channel_energy = (numpy.arange(self.nchan)-self.peak_fit.values['x_b'])/self.peak_fit.values['x_m'] #x=(y-b)/m
         x = self.channel_energy
         gw = self.peak_fit.values['GausW']
         lw = self.peak_fit.values['LornW']
@@ -695,36 +706,40 @@ class fit_peaks:
                                self.peak_pdf['Po216'] + self.peak_pdf['Bi2121'] + self.peak_pdf['Bi2122'] + self.peak_pdf['Bi2123']        
 
         if(self.verbose==True):
-            c = {218:'orange',216:'purple',214:'green',215:'brown',212:'slategrey',210:'tan',\
-                 2121:'cyan',2122:'olive',2123:'coral',2111:'lime',2112:'plum'}
-            plt.figure(figsize=(9,4))
-            plt.plot(x, self.sum_spec, "k.", label='data')
-            plt.plot(x, self.peak_pdf['sum'], color='b', alpha=0.3,label="sum fit")
-            plt.plot(x, self.peak_pdf['Po218'], color=c[218], label='Po218=%.1f'%numpy.sum(self.peak_pdf['Po218']))
-            plt.plot(x, self.peak_pdf['Po216'], color=c[216], label='Po216=%.1f'%numpy.sum(self.peak_pdf['Po216']))
-            plt.plot(x, self.peak_pdf['Po214'], color=c[214], label='Po214=%.1f'%numpy.sum(self.peak_pdf['Po214']))
-            #plt.plot(x, Po212_pdf, label='Po212=%.1f'%numpy.sum(Po212_pdf))
-            plt.plot(x, self.peak_pdf['Bi212'], color=c[2121], label='Bi212=%.1f'%numpy.sum(self.peak_pdf['Bi212']))
-            plt.annotate("Po212 ROI\nN=%d"%(self.peak_fit.values['N212']),xy=(9,10))
-            plt.xlim(5.5,9.5)
-            xroi = numpy.where(numpy.logical_and(x>5.5,x<9.5))
-            plt.ylim(0,1.1*max((max(self.peak_pdf['Po214']),max(self.peak_pdf['Po216']),max(self.sum_spec[xroi]))))
-            plt.legend()
-            
-            plt.figure(figsize=(9,4))
-            plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
-            plt.plot(x, self.peak_pdf['sum'],"b",alpha=0.5,label="Sum")
-            #plt.plot(x, Po210_pdf,"r",label="Po210")
-            plt.plot(x, self.peak_pdf['Po218'], color=c[218], label="Po218")
-            plt.plot(x, self.peak_pdf['Bi2121'], color=c[2121], label="Bi212_1")
-            plt.plot(x, self.peak_pdf['Bi2122'], color=c[2122], label="Bi212_2")
-            plt.plot(x, self.peak_pdf['Bi2123'], color=c[2123], label="Bi212_3")
-            #plt.plot(x, Bi2112_pdf, color=c[2112], label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf)) 
-            plt.legend()
-            plt.xlim(5.6,6.3)
-            xroi = numpy.where(numpy.logical_and(x>5.6,x<6.3))
-            plt.ylim(-0.5,1.1*max(max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)),max(self.sum_spec[xroi])))
-            plt.title("Po218 and Bi212 alpha peaks fit")
+            self.make_peak_fit_plt()
+    
+    def make_peak_fit_plt(self):
+        x = self.channel_energy
+        c = {218:'orange',216:'purple',214:'green',215:'brown',212:'slategrey',210:'tan',\
+                2121:'cyan',2122:'olive',2123:'coral',2111:'lime',2112:'plum'}
+        plt.figure(figsize=(9,4))
+        plt.plot(x, self.sum_spec, "k.", label='data')
+        plt.plot(x, self.peak_pdf['sum'], color='b', alpha=0.3,label="sum fit")
+        plt.plot(x, self.peak_pdf['Po218'], color=c[218], label='Po218=%.1f'%numpy.sum(self.peak_pdf['Po218']))
+        plt.plot(x, self.peak_pdf['Po216'], color=c[216], label='Po216=%.1f'%numpy.sum(self.peak_pdf['Po216']))
+        plt.plot(x, self.peak_pdf['Po214'], color=c[214], label='Po214=%.1f'%numpy.sum(self.peak_pdf['Po214']))
+        #plt.plot(x, Po212_pdf, label='Po212=%.1f'%numpy.sum(Po212_pdf))
+        plt.plot(x, self.peak_pdf['Bi212'], color=c[2121], label='Bi212=%.1f'%numpy.sum(self.peak_pdf['Bi212']))
+        plt.annotate("Po212 ROI\nN=%d"%(self.peak_fit.values['N212']),xy=(9,10))
+        plt.xlim(5.5,9.5)
+        xroi = numpy.where(numpy.logical_and(x>5.5,x<9.5))
+        plt.ylim(0,1.1*max((max(self.peak_pdf['Po214']),max(self.peak_pdf['Po216']),max(self.sum_spec[xroi]))))
+        plt.legend()
+        
+        plt.figure(figsize=(9,4))
+        plt.plot(x, self.sum_spec,"k.",alpha=0.5,label="Data")
+        plt.plot(x, self.peak_pdf['sum'],"b",alpha=0.5,label="Sum")
+        #plt.plot(x, Po210_pdf,"r",label="Po210")
+        plt.plot(x, self.peak_pdf['Po218'], color=c[218], label="Po218")
+        plt.plot(x, self.peak_pdf['Bi2121'], color=c[2121], label="Bi212_1")
+        plt.plot(x, self.peak_pdf['Bi2122'], color=c[2122], label="Bi212_2")
+        plt.plot(x, self.peak_pdf['Bi2123'], color=c[2123], label="Bi212_3")
+        #plt.plot(x, Bi2112_pdf, color=c[2112], label='Bi2112=%.1f'%numpy.sum(Bi2112_pdf)) 
+        plt.legend()
+        plt.xlim(5.,6.3)
+        xroi = numpy.where(numpy.logical_and(x>5.6,x<6.3))
+        plt.ylim(-0.5,1.1*max(max(self.sum_spec*numpy.where(x>5.6,1,0)*numpy.where(x<6.3,1,0)),max(self.sum_spec[xroi])))
+        plt.title("Po218 and Bi212 alpha peaks fit")
 
     
     def fit_idata_NLL(self, A0, A8, A21, A22, A23, A6, A4):
@@ -744,7 +759,7 @@ class fit_peaks:
     def compute_alpha_counts(self):
         """
         NOTE: THIS WORKS BUT IT DOES NOT ACCURATLY PRODUCE COUNTS THAT MAKE SENSE.
-        This is because the ROI's are not completely orthagonal i.e. Bi212 and Po218
+        This is because the ROI's are not orthagonal i.e. Bi212 and Po218
         There is no way to know what count is what alpha...
 
         Get number of counts for each of the peaks for each time spectra.
