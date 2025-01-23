@@ -705,8 +705,11 @@ class fit_peaks:
         self.alpha_peak['Bi212'] = self.alpha_peak['Bi2121']+self.alpha_peak['Bi2122']+self.alpha_peak['Bi2123']
         self.alpha_peak['sum'] = self.alpha_peak['Po210'] +  self.alpha_peak['Po218'] + self.alpha_peak['Po214'] + \
                                self.alpha_peak['Po216'] + self.alpha_peak['Bi2121'] + self.alpha_peak['Bi2122'] + self.alpha_peak['Bi2123']        
+        # Cleanup by computing the rough alpha_counts and plots
+        self.compute_alpha_counts()
         if(self.verbose==True):
             self.make_peak_fit_plt()
+    
     
     def make_peak_fit_plt(self):
         x = self.channel_energy
@@ -799,6 +802,79 @@ class fit_peaks:
     #         ifit.minos()
     #         self.ifit.append(ifit)
 
+    def compute_alpha_counts(self):
+        """
+        Get number of counts for each of the peaks for each time spectra.
+        This uses the alpha-probability-densitiy-functions computed by the 
+        make_lmfit_pdfs() method. 
+        Alpha counts are then produced by multipling idata with each PDF.
+        USEAGE: compute_alpha_counts().
+        RESULT: alpha_counts{} and alpha_cph{} are populated per alpha in alpha_list.
+        """
+        self.alpha_counts = {}
+        self.alpha_cph = {}
+        self.alpha_cps = {}
+
+        x = self.channel_energy
+        Po212_mask = numpy.where(x>8,1,0)*numpy.where(x<10,1,0) # TODO: Fix Me hardcoded
+        Po210_mask = numpy.zeros(self.nchan)
+        Po214_mask = numpy.zeros(self.nchan)
+        Po215_mask = numpy.zeros(self.nchan)
+        Po216_mask = numpy.zeros(self.nchan)
+        Po218_mask = numpy.zeros(self.nchan)
+        Bi2121_mask = numpy.zeros(self.nchan)
+        Bi2122_mask = numpy.zeros(self.nchan)
+        Bi2123_mask = numpy.zeros(self.nchan)
+        Bi2111_mask = numpy.zeros(self.nchan)
+        Bi2112_mask = numpy.zeros(self.nchan)
+
+        for i,v in enumerate(self.alpha_peak['sum']):
+            if v == 0:
+                continue
+            # These produce sum_spec data that is only contributing for the individual element peak
+            Po210_mask[i] = self.alpha_peak['Po210'][i]/v
+            Po214_mask[i] = self.alpha_peak['Po214'][i]/v
+            #Po215_mask[i] = Po215_pdf[i]/v
+            Po216_mask[i] = self.alpha_peak['Po216'][i]/v
+            Po218_mask[i] = self.alpha_peak['Po218'][i]/v
+            Bi2121_mask[i] = self.alpha_peak['Bi2121'][i]/v
+            Bi2122_mask[i] = self.alpha_peak['Bi2122'][i]/v
+            Bi2123_mask[i] = self.alpha_peak['Bi2123'][i]/v
+            #Bi2111_mask[i] = Bi2111_pdf[i]/v
+            #Bi2112_mask[i] = Bi2112_pdf[i]/v
+        # Cutoff the PDFs where they tail off at the threshold mask_cut, 
+        #  specifically cuts off where the height is less than 1% of the max.
+        Po210_mask[self.alpha_peak['Po210']/max(self.alpha_peak['Po210'])<self.mask_cut] = 0
+        Po214_mask[self.alpha_peak['Po214']/max(self.alpha_peak['Po214'])<self.mask_cut] = 0
+        # Po215_mask[Po215_pdf/max(Po215_pdf)<self.mask_cut] = 0
+        Po216_mask[self.alpha_peak['Po216']/max(self.alpha_peak['Po216'])<self.mask_cut] = 0
+        Po218_mask[self.alpha_peak['Po218']/max(self.alpha_peak['Po218'])<self.mask_cut] = 0
+        Bi2121_mask[self.alpha_peak['Bi2121']/max(self.alpha_peak['Bi2121'])<self.mask_cut]=0
+        Bi2122_mask[self.alpha_peak['Bi2122']/max(self.alpha_peak['Bi2122'])<self.mask_cut]=0
+        Bi2123_mask[self.alpha_peak['Bi2123']/max(self.alpha_peak['Bi2123'])<self.mask_cut]=0
+        # Bi2111_mask[Bi2111_pdf/max(Bi2111_pdf)<self.mask_cut]=0
+        # Bi2112_mask[Bi2112_pdf/max(Bi2112_pdf)<self.mask_cut]=0
+        self.alpha_mask = {"Po210":Po210_mask, "Po214":Po214_mask, "Po215":Po215_mask, "Po216":Po216_mask, "Po218":Po218_mask, 
+                           "Po212":Po212_mask, "Bi2121":Bi2121_mask, "Bi2122":Bi2122_mask, "Bi2123":Bi2123_mask,
+                           "All212":Po212_mask+Bi2121_mask+Bi2122_mask+Bi2123_mask,
+                           "Bi2111":Bi2111_mask,"Bi2112":Bi2112_mask,"All211":Bi2111_mask+Bi2112_mask}
+        
+        for alpha in self.alpha_list:
+            if alpha == "Po212":
+                pdf = self.alpha_mask["All212"]
+            elif alpha == 'Bi211':
+                pdf = self.alpha_mask["All211"]
+            else:
+                pdf = self.alpha_mask[alpha]
+            for i in numpy.arange(0,self.inum):
+                if i==0: 
+                    self.alpha_counts[alpha] = numpy.zeros(self.inum)
+                    self.alpha_cph[alpha] = numpy.zeros(self.inum)
+                    self.alpha_cps[alpha] = numpy.zeros(self.inum)
+                self.alpha_counts[alpha][i] = numpy.sum(pdf * self.idata[i])
+                self.alpha_cph[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] *3600.0
+                self.alpha_cps[alpha][i] = self.alpha_counts[alpha][i] / self.ilivetime[i] 
+
     
     def roi_count(self,chn_start,chn_stop):
         """
@@ -836,10 +912,10 @@ class fit_chain:
         self.alpha_list = peak_fits.alpha_list
         self.esc_calib = peak_fits.esc_calib
         self.channel_energy = peak_fits.channel_energy
-        #self.alpha_mask = peak_fits.alpha_mask
+        self.alpha_mask = peak_fits.alpha_mask
         self.alpha_peak = peak_fits.alpha_peak # These are the fits for each alpha in the sum_spec
         self.peak_fit = peak_fits.peak_fit # output of iMinuit fitting alpha peaks in sum_spec
-        #self.alpha_counts = peak_fits.alpha_counts
+        self.alpha_counts = peak_fits.alpha_counts
         #self.alpha_cph = peak_fits.alpha_cph
         #self.alpha_cps = peak_fits.alpha_cps
         self.rebined = False
