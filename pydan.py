@@ -700,11 +700,11 @@ class fit_peaks:
                                   self.fun_gaus_lornz(x, self.peak_fit.values['N212'], decay_data['Bi212'][1]['energy'], gw, lw)
         self.alpha_peak['Bi2122'] = norm * decay_data["Bi212"][2]['BR'] * \
                                   self.fun_gaus_lornz(x, self.peak_fit.values['N212'], decay_data['Bi212'][2]['energy'], gw, lw)
-        self.alpha_peak['Bi2123'] = norm * decay_data["Bi212"][1]['BR'] * \
+        self.alpha_peak['Bi2123'] = norm * decay_data["Bi212"][3]['BR'] * \
                                   self.fun_gaus_lornz(x, self.peak_fit.values['N212'], decay_data['Bi212'][3]['energy'], gw, lw)
         self.alpha_peak['Bi212'] = self.alpha_peak['Bi2121']+self.alpha_peak['Bi2122']+self.alpha_peak['Bi2123']
         self.alpha_peak['sum'] = self.alpha_peak['Po210'] +  self.alpha_peak['Po218'] + self.alpha_peak['Po214'] + \
-                               self.alpha_peak['Po216'] + self.alpha_peak['Bi2121'] + self.alpha_peak['Bi2122'] + self.alpha_peak['Bi2123']        
+                                 self.alpha_peak['Po216'] + self.alpha_peak['Bi212']        
         # Cleanup by computing the rough alpha_counts and plots
         self.compute_alpha_counts()
         if(self.verbose==True):
