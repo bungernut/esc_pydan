@@ -1354,31 +1354,34 @@ decay_data = {
   "U234":[
     {'BR':1.,'type':'alpha','energy':None,'T12':2.455e5*_a,'daughter':"Th230"}
     ],
+  "Th230":[
+    {'BR':1.,'type':'alpha','energy':None,'T12':7.538e4*_a,'daughter':"Ra226"}
+    ],
   "Ra226":[
-    {'BR':1.,'type':'alpha','energy':None,'T12':1602*_a,'daughter':"Rn222"}
+    {'BR':1.,'type':'alpha','energy':None,'T12':1603*_a,'daughter':"Rn222"}
     ],
   "Rn222":[
-    {'BR':1.,'type':'alpha','energy':None,'T12':3.8235*_d,'daughter':"Po218"}
+    {'BR':1.,'type':'alpha','energy':None,'T12':3.8222*_d,'daughter':"Po218"}
     ],
   "Po218":[
-    {'BR':0.9998,'type':'alpha','energy':6.002*_MeV,'T12':3.098*_m,'daughter':"Pb214"},
-    {'BR':1.-0.9998,'type':'beta','energy':None,'T12':3.098*_m,'daughter':"At218"}
+    {'BR':0.9998,'type':'alpha','energy':6.00134*_MeV,'T12':3.097*_m,'daughter':"Pb214"},
+    {'BR':1.-0.9998,'type':'beta','energy':None,'T12':3.097*_m,'daughter':"At218"}
     ],
   "At218":[
-    {'BR':1.,'type':'alpha','energy':6.874*_MeV,'T12':1.5*_s,'daughter':"Bi214"}
+    {'BR':1.,'type':'alpha','energy':6.874*_MeV,'T12':1.28*_s,'daughter':"Bi214"}
     ],
   "Pb214":[
-    {'BR':1.,'type':'beta','energy':None,'T12':26.8*_m,'daughter':"Bi214"}
+    {'BR':1.,'type':'beta','energy':None,'T12':27.06*_m,'daughter':"Bi214"}
     ],
   "Bi214":[
-    {'BR':0.9998,'type':'beta','energy':None,'T12':19.9*_m,'daughter':"Po214"},
-    {'BR':(1-0.9998)*0.539,'type':'alpha','energy':5.452*_MeV,'T12':19.9*_m,'daughter':"Tl210"},
-    {'BR':(1-0.9998)*0.392,'type':'alpha','energy':5.516*_MeV,'T12':19.9*_m,'daughter':"Tl210"},
-    {'BR':(1-0.9998)*0.058,'type':'alpha','energy':5.273*_MeV,'T12':19.9*_m,'daughter':"Tl210"},
+    {'BR':0.99979,'type':'beta','energy':None,'T12':19.71*_m,'daughter':"Po214"},
+    {'BR':(1-0.99979)*0.539,'type':'alpha','energy':5.452*_MeV,'T12':19.71*_m,'daughter':"Tl210"},
+    {'BR':(1-0.99979)*0.392,'type':'alpha','energy':5.516*_MeV,'T12':19.71*_m,'daughter':"Tl210"},
+    {'BR':(1-0.99979)*0.058,'type':'alpha','energy':5.273*_MeV,'T12':19.71*_m,'daughter':"Tl210"},
     ],
   "Po214":[
-    {'BR':0.999895,'type':'alpha','energy':7.687*_MeV,'T12':164.3*_us,'daughter':"Pb210"},
-    {'BR':1.-0.999895,'type':'alpha','energy':6.902*_MeV,'T12':164.3*_us,'daughter':"Pb210"}
+    {'BR':0.999895,'type':'alpha','energy':7.68682*_MeV,'T12':163.6*_us,'daughter':"Pb210"},
+    {'BR':1.-0.999895,'type':'alpha','energy':6.9022*_MeV,'T12':163.6*_us,'daughter':"Pb210"}
     ],
   "Tl210":[
     {'BR':1.,'type':'beta','energy':None,'T12':1.3*_m,'daughter':"Pb210"}
@@ -1405,23 +1408,23 @@ decay_data = {
     {'BR':1.,'type':'beta','energy':None,'T12':6.15*_h,'daughter':"Th228"}
     ],
   "Th228":[
-    {'BR':.722,'type':'alpha','energy':5.423*_MeV,'T12':1.9116*_a,'daughter':"Ra224"},
-    {'BR':1.-.722,'type':'alpha','energy':5.3404*_MeV,'T12':1.9116*_a,'daughter':"Ra224"}
+    {'BR':.722,'type':'alpha','energy':5.423*_MeV,'T12':1.9125*_a,'daughter':"Ra224"},
+    {'BR':1.-.722,'type':'alpha','energy':5.3404*_MeV,'T12':1.9125*_a,'daughter':"Ra224"}
     ],
   "Ra224":[
-    {'BR':.9492,'type':'alpha','energy':5.685*_MeV,'T12':3.6319*_d,'daughter':"Rn220"},
-    {'BR':1.-.9492,'type':'alpha','energy':5.449*_MeV,'T12':3.6319*_d,'daughter':"Rn220"}
+    {'BR':.9492,'type':'alpha','energy':5.685*_MeV,'T12':3.6316*_d,'daughter':"Rn220"},
+    {'BR':1.-.9492,'type':'alpha','energy':5.449*_MeV,'T12':3.6316*_d,'daughter':"Rn220"}
     ],
   "Rn220":[
     {'BR':.99886,'type':'alpha','energy':6.288*_MeV,'T12':55.6*_s,'daughter':"Po216"},
     {'BR':1.-.99886,'type':'alpha','energy':5.747*_MeV,'T12':55.6*_s,'daughter':"Po216"}
     ],
   "Po216":[
-    {'BR':.99981,'type':'alpha','energy':6.778*_MeV,'T12':145.*_ms,'daughter':"Pb212"},
-    {'BR':1.-.99981,'type':'alpha','energy':5.985*_MeV,'T12':145.*_ms,'daughter':"Pb212"}
+    {'BR':.99981,'type':'alpha','energy':6.778*_MeV,'T12':144.*_ms,'daughter':"Pb212"},
+    {'BR':1.-.99981,'type':'alpha','energy':5.985*_MeV,'T12':144.*_ms,'daughter':"Pb212"}
     ],
   "Pb212":[
-    {'BR':1.,'type':'beta','energy':None,'T12':10.6*_h,'daughter':"Bi212"},
+    {'BR':1.,'type':'beta','energy':None,'T12':10.622*_h,'daughter':"Bi212"},
     ],
   "Bi212":[
     {'BR':.6406,'type':'beta','energy':None,'T12':60.55*_m,'daughter':"Po212"},
